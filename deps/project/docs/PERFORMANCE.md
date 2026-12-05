@@ -74,7 +74,7 @@ nástenky, takže pri nedostupnom serveri nevytvára dôkaz zbytočne.
 
 Pri jednom porovnaní vo Windows s dvoma testovacími voličmi trvala
 pôvodná príprava a registrácia spolu 84,43 s a upravený postup 68,96 s.
-Ide o jednotlivé merania, nie štatistický priemer; výsledok závisí od
+Ide o jednotlivé merania, nie štatistický priemer, preto výsledok závisí od
 počítača a zaťaženia. Pri vypnutej nástenke skončil nový postup chybou
 za 4,60 s bez vytvorenia hlasu.
 
@@ -84,18 +84,18 @@ Pri samostatnom pokuse sme porovnali zostavenie Ligero s podporou
 OpenMP a dvoma nastaveniami počtu vlákien klienta. V oboch prípadoch
 nástenka overovala hlas so štyrmi vláknami. Pri jednom vlákne klienta
 trvalo vytvorenie a registrácia 49,72 s, pri štyroch 50,16 s. Každá
-hodnota predstavuje jedno meranie; nepovažujeme ju za medián.
+hodnota predstavuje jedno meranie, nepovažujeme ju za medián.
 
 Obvod zostavený s optimalizáciou Circom `--O1` obsahoval 188 168
 obmedzení namiesto pôvodných 270 654. Experimentálna úprava generátora
 pomocných hodnôt umožnila vytvoriť a lokálne overiť jeden hlas za
 25,69 s. Ďalší hlas vrátane registrácie a overenia nástenkou trval
 36,58 s. V oboch prípadoch išlo o štyri vlákna. Overili sme iba tieto
-jednotlivé hlasy; korektnosť všetkých možných vstupov a celý volebný
+jednotlivé hlasy. Korektnosť všetkých možných vstupov a celý volebný
 cyklus optimalizovanej varianty zatiaľ overené nie sú.
 
 Pôvodný natívny generátor nevedel z `--O1` odvodiť vnútorné bity
-z optimalizovaného `.sym`; preto sa tento starší experiment nezapojil
+z optimalizovaného `.sym`, preto sa tento starší experiment nezapojil
 do vtedajšej hlavnej zostavy. Dňa 16.11.2026 sme upravili vstup obvodu:
 klient teraz odovzdá výberové bity a bity identifikátora ako súkromné
 vstupy. Obvod ich kontroluje ako bity, presne ich zabalí do hodnôt
@@ -105,7 +105,7 @@ závislosť od spätného dopočítavania týchto pomocných vodičov.
 Aktuálny parlamentný obvod s 150 kandidátmi pod `--O1` obsahuje 87 816
 obmedzení oproti 145 991 pri `--O0`. Samostatná tvorba hlasu vo WSL
 trvala 5,99 s. V úplnom teste cez TLS 1.3 s ML-KEM-768 a ML-DSA-65
-prijala nástenka dva hlasy; následne prešli sčítanie preferencií,
+prijala nástenka dva hlasy a následne prešli sčítanie preferencií,
 uzavretie a nezávislé overenie výsledku.
 
 | Vlákna | Volič 1: tvorba + prenos | Volič 2: tvorba + prenos |
@@ -113,7 +113,7 @@ uzavretie a nezávislé overenie výsledku.
 | 4 | 9,28 s | 10,00 s* |
 | 1 | 9,468 s | 10,008 s |
 
-* Výpis so štyrmi vláknami bol zaokrúhlený na dve desatinné miesta; presne
+* Výpis so štyrmi vláknami bol zaokrúhlený na dve desatinné miesta, preto
 ho nemožno zaradiť pod alebo nad hranicu 10 s. Pri jednom vlákne druhý
 hlas prekročil limit o 8 ms. Tieto štyri merania sú z jedného počítača,
 nie sú zárukou pre pomalší hardvér. Zrýchlenie obvodu je funkčné, ale
@@ -140,7 +140,7 @@ bash deps/project/scripts/test_fft_grouped.sh
 
 Skript pri teste používa Circom a Node.js na spustenie generátora
 pomocných hodnôt. Samotný volebný klient Node.js nepotrebuje. Nové
-obvody vyžadujú novú podpísanú sadu artefaktov; už pripravené voľby
+obvody vyžadujú novú podpísanú sadu artefaktov, už pripravené voľby
 sa touto úpravou automaticky nemenia.
 
 Priama konvolúcia vo výrazoch Circom vytvárala veľké lineárne kombinácie
@@ -178,7 +178,7 @@ inštancii s BLAKE2b-512 pre hash listov aj reťazec Fiatovho–Shamirovho
 transformovania, OpenSSL 3.5.9, TLS 1.3, ML-KEM-768 a ML-DSA-65.
 Test prijal dva hlasy, uzavrel nástenku a overil výsledok vrátane
 preferencií. V klientovi už nie je druhé, lokálne overenie dôkazu pred
-odoslaním; nástenka ho stále overuje pred vystavením podpísaného
+odoslaním. Nástenka ho stále overuje pred vystavením podpísaného
 registračného potvrdenia.
 
 | Hlas | Tvorba dôkazu | Overenie a prenos | Celkom |
@@ -190,15 +190,15 @@ Stĺpce uvádzajú tvorbu dôkazu, HTTPS odovzdanie vrátane overenia na
 nástenke a ich súčet. Táto séria prebehla po zostavení liboqs staticky
 proti rovnakému OpenSSL 3.5.9 ako aplikácia. Išlo iba o dve vzorky
 z jedného behu, nie o medián ani meranie na rôznych počítačoch. Už
-samotná tvorba dôkazu trvala dlhšie než limit 5–10 sekúnd; po nej
+samotná tvorba dôkazu trvala dlhšie než limit 5–10 sekúnd a po nej
 trvalo serverové overenie približne ďalších 11 sekúnd. Postkvantové
-haše a dôkaz sú súčasťou meranej cesty; ich oslabenie by nebolo
+haše a dôkaz sú súčasťou meranej cesty, takže ich oslabenie by nebolo
 prijateľným zrýchlením.
 
 ### Pokus s inštrukciami konkrétneho procesora
 
 Na rovnakom Ryzen 7 5800X3D sme zostavili oddelený dôkazový program
-s prepínačom `-march=native`. Dve tvorby hlasu trvali 13,04 s a 13,69 s;
+s prepínačom `-march=native`. Dve tvorby hlasu trvali 13,04 s a 13,69 s, kým
 základná zostava v predchádzajúcej sérii dosiahla 13,09 s a 13,56 s.
 Tieto malé vzorky neukazujú opakovateľné zrýchlenie. Skúška navyše
 merala iba tvorbu dôkazu, nie HTTPS overenie. Zostava závisí od sady
@@ -213,7 +213,7 @@ protokolu s opätovnou analýzou, nie iba inú syntax zdrojového kódu.
 transkriptu, výpočet a prenos dôkazu. Zvlášť sa má zmerať, či je možné
 pripraviť dôkaz pred konečným potvrdením voľby bez zverejnenia alebo
 zmeny zvolenej možnosti. Prípadné potvrdenie prijatia pred dokončením
-overenia musí byť jasne označené ako čakajúce; hlas nemožno vykazovať
+overenia musí byť jasne označené ako čakajúce a hlas nemožno vykazovať
 ako započítaný pred overením dôkazu a trvalým zápisom na nástenku.
 
 ### Optimalizácia poľa Goldilocks a parlamentného toku
@@ -247,7 +247,7 @@ a 9,73 s pri ôsmich vláknach. Surové hodnoty zaznamenáva
 Dňa 16.11.2026 sme v Ubuntu 24.10 pod WSL 2 zopakovali úplný
 parlamentný scenár. Použili sme OpenSSL 3.5.9, TLS 1.3, skupinu
 ML-KEM-768 a certifikáty podpísané ML-DSA-65. Všetky tri autority
-prijali testovacie hlasy; následné uzatvorenie volieb a nezávislé
+prijali testovacie hlasy. Následné uzatvorenie volieb a nezávislé
 overenie výsledku potvrdili stranu aj tri preferenčné hlasy na každom
 lístku.
 
@@ -255,7 +255,7 @@ Pri predvolenom počte OpenMP vlákien sa tvorba hlasu pohybovala medzi
 10,92 a 11,32 s a prijatie vrátane overenia dôkazu medzi 10,16 a
 10,92 s. Následne sme celý scenár zopakovali s jedným vláknom. Skripty
 na spustenie demo volieb a integračných testov teraz toto nastavenie
-predvolia; premennou `OMP_NUM_THREADS` ho možno zmeniť.
+predvolia a premennou `OMP_NUM_THREADS` ho možno zmeniť.
 
 | Hlas | Tvorba dôkazu | HTTPS prijatie a kontrola | Od začiatku po potvrdenie |
 | --- | ---: | ---: | ---: |
@@ -279,7 +279,7 @@ bash deps/project/scripts/generate_dev_certs.sh build/parliamentary-demo-pq-tls
 ```
 
 Pri teste možno tento priečinok odovzdať ako druhý argument skriptu.
-Certifikát treba overiť pred spustením uzlov; výpis má uvádzať
+Certifikát treba overiť pred spustením uzlov, pričom výpis má uvádzať
 `Signature Algorithm: ML-DSA-65` a `Public Key Algorithm: ML-DSA-65`.
 Aktualizácia TLS certifikátu sama osebe neobnoví podpísaný volebný
 setup. Ak sa zmenil dôkazový program, treba pripraviť a podpísať nový
@@ -302,7 +302,7 @@ parlamentných volieb aj nezávislé overenie výsledku prešli.
 Na jednej tvorbe sme porovnali aj počty vlákien: 6,63 s pri jednom,
 6,54 s pri štyroch a 6,75 s pri ôsmich. Rozdiely sú malé a ide o
 jednu vzorku pre každé nastavenie. V optimalizovanej sade sú tvorba aj
-serverové overenie samostatne pod 10 s; ich súčet je približne
+serverové overenie samostatne pod 10 s a ich súčet je približne
 13,4–13,9 s.
 
 Pri ďalšej skúške sme zopakovali celý príkaz `vote-client create` s
@@ -329,14 +329,14 @@ Po doplnení knižnice OpenMP sa všetky tri hlasy vytvorili úspešne za
 dôkaz aj zápis hlasovacieho lístka. Presné hodnoty prostredia sú v
 [zázname Windows prostredia](measurements/2026-11-16/windows-environment.txt).
 
-Rýchlejšia implementácia zachováva generátor `std::random_device`;
-výsledky pred jeho obnovením sa z bezpečnostných dôvodov nezahŕňajú.
+Rýchlejšia implementácia zachováva generátor `std::random_device`, preto sa
+výsledky pred jeho obnovením z bezpečnostných dôvodov nezahŕňajú.
 Aj pri zachovaní algoritmov sa toto meranie týka výkonu konkrétnej
 testovacej zostavy. Nejde o dôkaz postkvantovej bezpečnosti ani o
 nezávislú kontrolu kryptografickej implementácie.
 
 Po zmene spôsobu kontroly súborov obvodu (overenie podpisu manifestu,
-dôkazového programu a parametrov záväzku pri štarte; overenie troch
+dôkazového programu a parametrov záväzku pri štarte a overenie troch
 súborov práve používaného obvodu pred a po dôkaze namiesto opakovaného
 hašovania všetkých 134 MB artefaktov pri každom hlase) sa na tom istom
 počítači skrátilo celé odovzdanie parlamentného hlasu na 6,483 s

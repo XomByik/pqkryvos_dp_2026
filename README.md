@@ -12,9 +12,7 @@ Implementácia pokrýva prípravu volieb, oprávnenosť voličov, hlasovanie,
 záväzky BDLOP, overiteľné námietky, agregáciu a verejné overenie výsledku.
 Ide o konkrétnu inštanciu protokolu z
 [článku PQKryvos](https://doi.org/10.56553/popets-2026-0164), nie o certifikovaný
-systém na organizovanie skutočných volieb. Pôvodnú implementáciu Ligero
-sme prevzali z [repozitára autorov](https://github.com/HicolasNuber/pqkryvos);
-klient, servery, záväzky a integračné obvody sú súčasťou tohto projektu.
+systém na organizovanie skutočných volieb. Pôvodnú implementáciu Ligero sme prevzali z [repozitára autorov](https://github.com/HicolasNuber/pqkryvos), pričom klient, servery, záväzky a integračné obvody sú súčasťou tohto projektu.
 
 [Inštalácia](deps/project/docs/INSTALLATION.md) · [Prevádzka](deps/project/docs/USAGE.md) ·
 [Protokol a dôkazové väzby](deps/project/docs/PQKRYVOS.md) ·
@@ -35,8 +33,8 @@ podpisový kľúč a vlastný kľúč na dešifrovanie podielov.
 Volebná autorita schvaľuje parametre a zoznam oprávnených voličov.
 Jej administratívny podpis je oddelený od podpisov troch sčítacích autorít.
 Pomocný program `vote-setup` vytvorí testovacie kľúče všetkých účastníkov.
-V reálnom nasadení by každý účastník spravoval vlastné tajné kľúče;
-spoločný generátor a jeden počítač slúžia na reprodukovateľný experiment.
+V reálnom nasadení by každý účastník spravoval vlastné tajné kľúče.
+Spoločný generátor a jeden počítač slúžia na reprodukovateľný experiment.
 
 Nasledujúca schéma znázorňuje prenos verejných záznamov a súkromných
 agregátov. Podiely hlasu sa na nástenke nachádzajú iba v zašifrovanej forme.
@@ -66,7 +64,7 @@ Volič vytvorí tri podiely `v₀`, `v₁` a `v₂`, ktorých súčet obnoví p�
 hlas. Počítame modulo `q = 18446744069414584321`, čiže po každej operácii
 použijeme zvyšok po delení týmto číslom. Na názornom príklade s modulom 17
 môže jedna zložka hlasu vzniknúť ako `7 + 5 + 6 = 18`, a teda
-`18 mod 17 = 1`. Modul 17 používame iba na vysvetlenie; program používa `q`.
+`18 mod 17 = 1`. Modul 17 používame iba na vysvetlenie, program používa `q`.
 
 Prvé dva podiely sú rovnomerne náhodné a tretí dopočítame. Ani dva podiely
 nestačia na obnovenie hlasu. Na sčítanie sú preto potrebné všetky tri
@@ -113,23 +111,20 @@ až po overení dôkazu a skutočnej neplatnosti jeho otvorenia.
    výsledku. Verejný záznam obsahuje víťazov, dôkazy a uzavretú nástenku.
 
 Pri rovnosti najvyšších počtov sú víťazmi všetky zhodné možnosti. Voľby
-bez započítaného hlasu majú zoznam víťazov `[0, 0, 0]`. Verejný je počet
-započítaných a vyradených hlasov; počty pre jednotlivé možnosti sú skryté.
+bez započítaného hlasu majú zoznam víťazov `[0, 0, 0]`. Verejný je počet započítaných a vyradených hlasov, kým počty pre jednotlivé možnosti sú skryté.
 Určená autorita ich pri vytváraní dôkazu pozná. Skrývanie výsledku sa preto
 vzťahuje na verejnosť, nie na túto autoritu.
 
 ## Kryptografické mechanizmy
 
 ML-DSA-65 podpisuje hlas, manifest, nástenku, potvrdenia a výsledok.
-Verejné podpisové kľúče sú pripnuté v manifeste. Samotný platný podpis
-nepreukazuje volebné právo; program ho prijme len pre vopred schválený
-identifikátor voliča.
+Verejné podpisové kľúče sú pripnuté v manifeste. Samotný platný podpis nepreukazuje volebné právo, program ho prijme len pre vopred schválený identifikátor voliča.
 
 ML-KEM-768 vytvorí zdieľané tajomstvo medzi odosielateľom a príjemcom.
 Z neho HKDF-SHA-256 odvodí kľúč AES-256-GCM, ktorým zašifrujeme podiel
 alebo agregát. GCM súčasne kontroluje integritu a pridružený kontext
-AAD. Kontext obsahuje voľby, hlas, voliča, príjemcu a záväzok; obálku
-preto nemožno bez odhalenia chyby presunúť na iný záznam.
+AAD. Kontext obsahuje voľby, hlas, voliča, príjemcu a záväzok, takže obálku
+nemožno bez odhalenia chyby presunúť na iný záznam.
 
 ML-KEM a ML-DSA sú algoritmy štandardov
 [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203) a
@@ -138,7 +133,7 @@ výskumné mechanizmy použitých prác. Použitie štandardných algoritmov
 neznamená certifikáciu celého programu.
 
 HTTPS chráni sieťový prenos prostredníctvom TLS 1.3 s výmenou kľúčov
-ML-KEM-768 a podpisom servera ML-DSA-65; klient overuje certifikát aj
+ML-KEM-768 a podpisom servera ML-DSA-65 a klient overuje certifikát aj
 názov servera. Dlhodobú ochranu podielov a agregátov zabezpečujú aj
 aplikačné obálky ML-KEM, nezávisle od TLS. Konkrétne bezpečnostné
 predpoklady a zistený rozdiel v nastavení dĺžky hashov Ligero opisujeme
@@ -181,7 +176,7 @@ V Linuxe a WSL spustíme parlamentnú skúšku s dvoma hlasmi príkazom
 
 Bezpečnostný model predpokladá dôveryhodnú prípravu parametrov, správnu
 distribúciu kľúčov, integritu lokálneho úložiska a autentifikovanú nástenku.
-Tri podpisy potvrdzujú spoločnú sadu pri uzavretí; nástenka nie je
+Tri podpisy potvrdzujú spoločnú sadu pri uzavretí, no nástenka nie je
 distribuovaný byzantský konsenzus. Volič môže svoje podpísané potvrdenie
 porovnať s konečným výsledkom a odhaliť vynechanie zaregistrovaného hlasu.
 
@@ -191,7 +186,7 @@ odolnosti voči nátlaku, hlasovanie z kompromitovaného zariadenia,
 zmena odovzdaného hlasu ani sčítanie pri chýbajúcej autorite.
 
 Obvody povoľujú najviac 1000 hlasov. Lokálne demo má navyše bajtové limity
-na nástenku a sieťové záznamy; limit počtu preto nie je tvrdením o
+na nástenku a sieťové záznamy, preto limit počtu nie je tvrdením o
 otestovanej kapacite 1000 voličov. Rozsah skúšok a aktuálne namerané
 náklady sú uvedené v [testovaní](deps/project/docs/TESTING.md) a [meraniach](deps/project/docs/PERFORMANCE.md).
 Funkčné skúšky nenahrádzajú nezávislý kryptografický audit ani bezpečnostný

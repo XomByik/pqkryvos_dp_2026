@@ -5,7 +5,7 @@
 
 Pri validácii sme oddelili lokálne aritmetické kontroly, skutočné dôkazy
 a sieťový priebeh volieb. Testy používajú produkčné funkcie a Ligero.
-Pozitívny výsledok znamená splnenie uvedených kontrol; nejde o formálny
+Pozitívny výsledok znamená splnenie uvedených kontrol, nejde o formálny
 dôkaz bezpečnosti ani test všetkých možných volebných situácií.
 
 ## Porovnanie transformácií záväzku
@@ -14,7 +14,7 @@ Pri zmene výpočtu záväzku porovnávame pôvodnú radix-2 transformáciu
 so zoskupenou transformáciou. Obvod kontroluje všetkých 1024 výstupov
 pri priamom aj inverznom výpočte pre tri testovacie vektory vrátane
 hodnôt na hranici poľa. Test vyžaduje Circom a Node.js na spustenie
-generátora pomocných hodnôt; neoveruje všetky možné vstupy ani bezpečnosť
+generátora pomocných hodnôt a neoveruje všetky možné vstupy ani bezpečnosť
 celého protokolu.
 
 ```bash
@@ -33,7 +33,7 @@ stavy uzlov. Preverí dva hlasy, preferencie a výsledok po uzavretí.
 Klient `openssl s_client` v teste vynúti TLS 1.3, skupinu ML-KEM-768
 a podpis servera ML-DSA-65. Testovacia séria z 15.11.2026 prešla
 s OpenSSL 3.5.9 a zaznamenala tvorbu dôkazu aj čas jeho sieťového
-overenia; podrobnosti sú v [meraniach](PERFORMANCE.md).
+overenia, podrobnosti sú v [meraniach](PERFORMANCE.md).
 
 ## Aritmetika a kryptografia
 
@@ -45,10 +45,10 @@ ctest --test-dir build --output-on-failure
 
 | Program | Skutočne porovnávané hodnoty |
 | --- | --- |
-| `vote-tests` | Platný ML-DSA podpis, odmietnutie zmien; obálka ML-KEM/GCM, nesprávne AAD a tag; odmietnutie `UINT64_MAX` ako aliasu krátkej zápornej náhodnosti |
-| `bdlop-tests` | Modularné sčítanie pri `q−1`; nezávisle odvodené redukcie `X^486` a `X^970`; homomorfný súčet troch otvorení pre každú voľbu |
+| `vote-tests` | Platný ML-DSA podpis a odmietnutie zmien, obálka ML-KEM/GCM s kontrolou AAD a tagu, odmietnutie `UINT64_MAX` ako aliasu krátkej zápornej náhodnosti |
+| `bdlop-tests` | Modulárne sčítanie pri `q−1`, nezávisle odvodené redukcie `X^486` a `X^970`, homomorfný súčet troch otvorení pre každú voľbu |
 | `bdlop-portable-tests` | Rovnaké záväzkové kontroly so zapnutou prenosnou aritmetikou bez rozšírení procesora |
-| `mlkem-relation-tests` | Tri nezávislé kľúče; krátke `s,e`; zhoda skalárneho K-PKE s liboqs cez FO a GCM; odmietnutie zmeneného `m`, tagu a ciphertextu |
+| `mlkem-relation-tests` | Tri nezávislé kľúče, krátke `s,e`, zhoda skalárneho K-PKE s liboqs cez FO a GCM, odmietnutie zmeneného `m`, tagu a ciphertextu |
 
 Samostatná zostava dôkazového programu vykonáva aj test aritmetiky
 poľa Goldilocks.
@@ -64,7 +64,7 @@ výsledok obsahoval jeden započítaný hlas a víťazný vektor `[0,1,0]`.
 Dôkaz vytvorený vo Windows bol overený na Linuxe a dôkaz vytvorený na
 Linuxe bol overený vo Windows. Samostatná skúška potvrdila prijatie oboch
 podpísaných odtlačkov a odmietnutie neschváleného programu. Tieto kontroly
-overujú uvedený testovací scenár; grafické ovládanie nebolo súčasťou
+overujú uvedený testovací scenár, grafické ovládanie nebolo súčasťou
 tejto skúšky odovzdania hlasu.
 
 ## Dôkazové a protokolové vzťahy
@@ -117,20 +117,20 @@ bash deps/project/scripts/test_full_protocol.sh build/pqkryvos-artifacts
 
 Skript vytvorí oddelené súkromné stavy a lokálne TLS certifikáty.
 Následne spustí tri autority. Prvý hlas zaregistruje dvakrát tým istým
-balíkom; druhé odoslanie musí byť opakovaním pôvodného záznamu.
+balíkom. Druhé odoslanie musí byť opakovaním pôvodného záznamu.
 Zmenený podpis, záväzok a použitý ciphertext musia skončiť HTTP 422.
 Neoprávnená požiadavka na uzavretie sa takisto odmietne.
 
 Úmyselne chybný druhý hlas sa najprv zaregistruje, pretože jeho spoločný
 hlasový dôkaz je platný. Pri uzavretí autorita 1 vytvorí námietku
-dešifrovania; nástenka ju overí. Výsledok má jedného započítaného
+dešifrovania, ktorú nástenka overí. Výsledok má jedného započítaného
 a jedného vyradeného voliča a víťazov `[0,1,0]`. Verejný záznam nesmie
 obsahovať polia súkromných otvorení alebo otvorených agregátov.
 
 Skript servery reštartuje z uloženého stavu. Opakované `finish` musí
 vrátiť totožný výsledkový súbor a opakovaný pôvodný hlas ostane
 zaregistrovaný. Vykonaná sieťová séria tieto kontroly splnila.
-Aktuálny skript navyše porovná registračné potvrdenie s výsledkom;
+Aktuálny skript navyše porovná registračné potvrdenie s výsledkom a
 túto kontrolu pokrýva aj samostatná séria 31 protokolových kontrol.
 
 ## Rozsah výsledkov

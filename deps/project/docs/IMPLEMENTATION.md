@@ -6,7 +6,7 @@
 Pri implementácii sme oddelili aritmetiku záväzkov, kryptografické obálky,
 dôkazové nástroje a sieťovú prevádzku. C++20 poskytuje typované pevné polia
 pre polynómy, automatické uvoľnenie pracovných adresárov a spoločné rozhranie
-pre klienta aj autority. Circom opisuje overované vzťahy; Bash spúšťa
+pre klienta aj autority. Circom opisuje overované vzťahy a Bash spúšťa
 zostavenie a reprodukovateľné experimenty.
 
 ## Štruktúra zdrojov
@@ -38,7 +38,7 @@ otvorenia alebo konkrétne volebné stavy.
 Polynóm má 486 koeficientov `uint64_t`. Náhodnosť má trinásť takých
 polynómov, ale používa centrovaný typ `int64_t`. Hodnota `−1` sa pri
 prechode do poľa zapíše ako `q−1`. Šifrované otvorenia zachovávajú
-náhodnosť ako malé celé čísla; verejné koeficienty používajú presné
+náhodnosť ako malé celé čísla a verejné koeficienty používajú presné
 desiatkové reťazce. Zápis chráni 64-bitové údaje pred zaokrúhlením
 v nástrojoch, ktoré by JSON čísla načítali ako IEEE 754 double.
 
@@ -51,7 +51,7 @@ a pri ternárnej náhodnosti bajt 255, aby nevzniklo štatistické skreslenie.
 Circom používa tú istú rovnicu záväzku, ale polynómové súčiny počíta
 presnou FFT nad Goldilocks. Nejde o výpočet s plávajúcou čiarkou.
 Transformácie používajú korene jednotky odvodené z generátora 7.
-Záväzky používajú dĺžku 1024; ML-KEM vzťahy používajú dĺžku 512.
+Záväzky používajú dĺžku 1024 a ML-KEM vzťahy dĺžku 512.
 Po transformácii sa výsledok zredukuje podľa príslušného polynómu.
 
 Zmena spôsobu výpočtu nemení rozmer záväzku ani veľkosť náhodnosti.
@@ -93,7 +93,7 @@ HKDF, GCM a nesúlad otvorenia so záväzkom.
 
 Použitá verzia liboqs neposkytuje všeobecné rozhranie deterministického
 zapuzdrenia. Preto sme zaviedli jeden trvalo nastavený callback náhodnosti.
-Bežné operácie používajú `RAND_bytes`; iba v danom vlákne a počas
+Bežné operácie používajú `RAND_bytes`, iba v danom vlákne a počas
 jedného FO opakovania sa spotrebuje preukázané 32-bajtové `m`.
 Inicializáciu chráni `call_once`. Program kontroluje presný kontrakt
 spotreby 32 bajtov a pri jeho zmene operáciu odmietne. Callback sa
@@ -101,7 +101,7 @@ počas súbežnej prevádzky globálne neprepína.
 
 Táto konštrukcia dôkazu dešifrovania je našou integračnou voľbou.
 Článok uvádza verifikovateľné dešifrovanie podľa Lyubashevského a
-spoluautorov; túto samostatnú knižnicu nepreberáme. V našej inštancii
+spoluautorov, no túto samostatnú knižnicu nepreberáme. V našej inštancii
 vyjadrujeme vzťah K-PKE pomocou Ligero a nadväzujúcich verejných kontrol.
 Funkčné testy potvrdzujú konzistentnosť s liboqs, ale nenahrádzajú
 samostatnú formálnu analýzu bezpečnosti tejto kompozície.
@@ -118,7 +118,7 @@ Neodhaduje neznáme hodnoty nulou ani nehľadá ľubovoľné korene.
 Pred Ligero sa skontroluje každý aktívny vodič a celé R1CS.
 Nesplnená podmienka zastaví tvorbu dôkazu. Vytvorenie pomocných hodnôt
 preto neznižuje rozsah overovaného výroku. Dôkaz sa následne overuje
-iba s verejným vstupom; pomocný súkromný JSON sa nepoužíva a pracovný
+iba s verejným vstupom. Pomocný súkromný JSON sa nepoužíva a pracovný
 adresár sa po operácii odstráni aj pri výnimke.
 
 Ligero používa 128-bitové nastavenie bezpečnosti, zapnutú nulovú znalosť
@@ -147,14 +147,14 @@ Ligero volá `random_element()` aj pri vytváraní nulovo-súčtových
 zaslepovacích vektorov. Preto rýchle pole naďalej používa
 `std::random_device` a odmietacie vzorkovanie, nie obyčajný generátor
 určený na simulácie. Zmena generátora týchto hodnôt by ovplyvnila
-súkromie dôkazu. Test náhodnosti kontroluje rozsah prvkov; samotný test
+súkromie dôkazu. Test náhodnosti kontroluje rozsah prvkov, ale samotný test
 nenahrádza posúdenie kvality systémového zdroja na cieľovom operačnom
 systéme.
 
 ## Stav, opakovanie a uzavretie
 
 Autorita 0 uchováva všetky zaregistrované balíky a overené námietky.
-Vyradený hlas zostáva v zázname; výpočet agregátu ho preskočí.
+Vyradený hlas zostáva v zázname a výpočet agregátu ho preskočí.
 Všetky zápisové operácie sú pod jedným zámkom. Nový stav sa najprv
 zapíše do súboru s režimom 0600, synchronizuje a atomicky premenuje.
 Synchronizujeme aj nadradený adresár. Až potom sa vymení aktívny stav
@@ -165,7 +165,7 @@ manifest, obvod, transcript a verejné vstupy. Pred použitím cache
 sa znova kontroluje hash dôkazového programu a troch súborov, ktoré
 daný obvod používa. Rovnaká kontrola prebehne pred aj po spustení
 overovateľa. Pri načítaní setupu sa kontroluje podpis manifestu,
-dôkazový program a súbor parametrov záväzku; ostatné obvody sa
+dôkazový program a súbor parametrov záväzku. Ostatné obvody sa
 kontrolujú až vtedy, keď ich dôkazová operácia potrebuje. Tým sa pri
 každom hlase nemusia znovu čítať súbory nepoužívaných obvodov.
 Po reštarte sa podpisy a dôkazy z uložených verejných záznamov
@@ -177,6 +177,6 @@ zmení hash sady a vyžaduje nové ACK. Po uzavretí musí agregát aj výsledok
 patriť tej istej sade.
 
 Matematická kapacita obvodu je 1000 hlasov. Demo navyše odmietne
-nástenku nad 384 MiB; sieťové záznamy majú limit 512 MiB a súkromný
+nástenku nad 384 MiB. Sieťové záznamy majú limit 512 MiB a súkromný
 stav 1 GiB. Vzhľadom na veľké JSON dôkazy je praktický limit nižší
 než 1000 hlasov a nie je odvodený z merania záťaže tejto veľkosti.

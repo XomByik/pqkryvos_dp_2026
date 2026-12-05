@@ -12,9 +12,9 @@ hašovacej funkcie proti kvantovému hľadaniu kolízií pomocou Groverovho
 algoritmu. Preto dôkazový program nastavuje výstupy BLAKE2b pre listy aj
 reťazec Fiatovho–Shamirovho transformovania na 512 bitov. Hodnotu
 bezpečnostného parametra BCS ponecháva na `128`. Ide o nastavenie podľa
-odporúčania článku; samo osebe nedokazuje formálnu 128-bitovú bezpečnosť
+odporúčania článku, čo samo osebe nedokazuje formálnu 128-bitovú bezpečnosť
 celej implementácie. Konfigurácia dôkazového systému používa aj voľbu
-`optimistic_heuristic`; jej predpoklady patria do bezpečnostného modelu.
+`optimistic_heuristic`, pričom jej predpoklady patria do bezpečnostného modelu.
 
 Testovacie HTTPS spojenie povoľuje iba TLS 1.3 s ML-KEM-768 pre výmenu
 kľúčov a ML-DSA-65 pre autentizáciu servera. Testovacie certifikáty
@@ -34,7 +34,7 @@ parametre. Používa tú istú prvočíselnú aritmetiku a Montgomeryho
 kódovanie ako predchádzajúca knižnica, iba redukciu počíta pevnou
 64-bitovou aritmetikou. Zostáva preto rovnaká matematická inštancia
 PQKryvos. Testy zhody aritmetiky však dokazujú iba správnosť pokrytých
-prípadov; nie sú dôkazom implementačnej ekvivalencie pre všetky vstupy
+prípadov, nie sú dôkazom implementačnej ekvivalencie pre všetky vstupy
 ani formálnym bezpečnostným dôkazom.
 
 ## Verejné parametre a príprava volieb
@@ -58,7 +58,7 @@ Com(x,r) = A·r + (0,0,0,0,0,0,x)
 ```
 
 `I₆` je jednotková matica: jednotky sú iba na hlavnej diagonále.
-Náhodné časti matice vytvoríme rovnomerne vo `F_q`; identitné časti sú
+Náhodné časti matice vytvoríme rovnomerne vo `F_q` a identitné časti sú
 v programe implicitné. Verejná matica sa uloží do `bdlop.json`.
 Nemá tajný otvárací kľúč ani pomocnú tajnú informáciu na dokazovanie.
 
@@ -139,7 +139,7 @@ prvkom Goldilocks poľa. Bit `m` je 1 práve pre `z` v `[833,2496]`.
 
 Námietka zverejní 32-bajtové `m` a dôkaz, ktorý ho viaže na tento
 šifrový text a verejný kľúč. Overovateľ potom deterministicky zopakuje
-ML-KEM zapuzdrenie s `m`. Musí dostať pôvodný šifrový text; tým overí
+ML-KEM zapuzdrenie s `m`. Musí dostať pôvodný šifrový text, čím overí
 Fujisakiho–Okamotovu kontrolu, označovanú FO. Z obnoveného tajomstva
 odvodí rovnaký kľúč HKDF a overí AES-GCM s pôvodným AAD.
 
@@ -154,7 +154,7 @@ celý tajný ML-KEM kľúč ani údaje ostatných autorít.
 Identita nástenky vznikne pomocou SHA-512 nad kanonickým záznamom volieb,
 manifestu, všetkých hlasov a všetkých overených námietok. Každá autorita
 podpíše ACK, teda potvrdenie tohto presného obsahu a počtu započítaných
-hlasov. Nová námietka zmení identitu sady; staré ACK sa preto nedajú použiť.
+hlasov. Nová námietka zmení identitu sady, preto sa staré ACK nedajú použiť.
 
 Nástenku uzavrieme až po troch zhodných ACK. Vyradené záznamy
 z nástenky nevymažeme. Zostávajú spolu s námietkami, aby verejný
@@ -164,7 +164,7 @@ porovnať registračné potvrdenie s pozíciou a hashom hlasu v konečnej sade.
 Ide o autentifikovanú centrálnu nástenku s konečným spoločným potvrdením.
 Implementácia nedopĺňa byzantský konsenzus ani blockchain. Bezpečnostný
 model predpokladá správnu prevádzku nástenky a integritu jej úložiska.
-Podpísané potvrdenie umožňuje preukázať vynechanie prijatého hlasu;
+Podpísané potvrdenie umožňuje preukázať vynechanie prijatého hlasu, no
 samo nezabezpečuje dostupnosť služby.
 
 ## Agregácia a dôkaz výsledku
@@ -200,7 +200,7 @@ Natívna aritmetika BDLOP používa priamu celočíselnú konvolúciu a redukciu
 podľa `X^486 + X^243 + 1`. Obvod používa presnú transformáciu FFT nad
 Goldilocks poľom, nie desatinné aproximácie. Dĺžka 1024 umožňuje vypočítať
 celú konvolúciu bez kruhového prekrytia. Nezávislé postupy musia dať
-rovnaký verejný záväzok; pred dokazovaním sa kontroluje celé R1CS.
+rovnaký verejný záväzok a pred dokazovaním sa kontroluje celé R1CS.
 
 V upstream šablóne `commitPolynomialsModPhi` sa výstup pomocnej funkcie
 pripočítava k jej pôvodnému akumulátoru, hoci funkcia už tento akumulátor

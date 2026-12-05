@@ -37,7 +37,7 @@ V priečinku setupu vzniknú verejné obvody a `setup.json`. Podpriečinok
 Tieto súbory nezverejňujeme spolu s verejným setupom.
 
 Lokálna certifikačná autorita a serverový certifikát sa uložia do
-`certs/demo-01`. `ca.pem` slúži klientovi na overenie servera;
+`certs/demo-01`. Súbor `ca.pem` slúži klientovi na overenie servera a
 `server-key.pem` je tajný TLS kľúč. Certifikát platí pre `localhost`
 a `127.0.0.1`. Nejde o certifikát verejnej internetovej CA.
 
@@ -71,7 +71,7 @@ V treťom spustíme autoritu 2:
 Argumenty určujú verejné artefakty, priečinok vlastných tajných kľúčov,
 index autority, port a TLS súbory. Autorita 0 hostuje aj nástenku.
 Procesy počúvajú iba na `127.0.0.1`. Predvolené adresy sú podpísané
-v manifeste; pri iných portoch upravíme adresy v nepodpísanom drafte
+v manifeste. Pri iných portoch upravíme adresy v nepodpísanom drafte
 pred `finalize`, potom spustíme servery na rovnakých portoch.
 
 Každý server ukladá `protocol-state.json.zst` do svojho súkromného
@@ -79,7 +79,7 @@ priečinka. Pri reštarte ho obnoví a odmietne stav patriaci inému setupu.
 Ak súbor ešte neexistuje, načíta starší `protocol-state.json`.
 Pri ručnom resete ukážky preto odstránime oba varianty stavového súboru
 až po zastavení autorít.
-Terminál servera ponecháme otvorený; ukončíme ho kombináciou `Ctrl+C`.
+Terminál servera ponecháme otvorený a ukončíme ho kombináciou `Ctrl+C`.
 
 ## Príprava a registrácia hlasu
 
@@ -94,7 +94,7 @@ Vo štvrtom termináli pripravíme hlas pre druhú možnosť:
 Príkaz vytvorí tri podiely, záväzky a obálky, jeden dôkaz platnosti
 a podpis celého balíka. Pred uložením dôkaz nezávisle overí. Balík
 obsahuje šifrované podiely, nie ich otvorenia. Príprava môže trvať
-desiatky sekúnd; ide o skutočný dôkaz nad veľkým obvodom.
+desiatky sekúnd, lebo ide o skutočný dôkaz nad veľkým obvodom.
 
 Hlas následne odovzdáme nástenke:
 
@@ -107,7 +107,7 @@ Hlas následne odovzdáme nástenke:
 Klient overí HTTPS certifikát a nástenka preverí podpis, oprávnenosť,
 dôkaz aj duplicity. Do `receipt-001.json` uloží podpísané potvrdenie
 presného balíka a jeho pozície na nástenke. Potvrdenie zatiaľ znamená
-registráciu; konečné započítanie nastane po kontrole otvorení.
+registráciu a konečné započítanie nastane po kontrole otvorení.
 
 Pri strate odpovede zopakujeme `cast` s rovnakým súborom. Nevytvárame
 nový balík príkazom `create`, pretože by mal iný identifikátor a podpis.
@@ -115,7 +115,7 @@ Iný balík toho istého voliča nástenka odmietne ako druhý hlas.
 
 Pre uloženie hlasu, potvrdenia alebo výsledku s kompresiou použijeme
 príponu `.json.zst`. Obyčajná prípona `.json` ponechá čitateľný JSON.
-Klient prijíma obidve podoby. HTTPS používa kódovanie `zstd`; protokol
+Klient prijíma obidve podoby. HTTPS používa kódovanie `zstd`, pričom protokol
 overuje podpisy, odtlačky aj dôkazy po rozbalení pôvodných objektov.
 
 Oprávnenosť je určená v podpísanom zozname setupu. Verejné API nemá
@@ -175,14 +175,14 @@ alebo bol vymenený, overenie skončí chybou.
 
 | Chyba | Príčina a postup |
 | --- | --- |
-| `JSON file missing` pri setup | Manifest ešte nebol vytvorený; dokončíme kompiláciu a `finalize` |
-| `protocol artifact changed` | Obvod alebo jeho metadata nesedia s podpísaným manifestom; obnovíme pôvodné artefakty alebo vytvoríme nové voľby |
-| `native verifier identity changed` | Binárka Ligero bola znovu zostavená alebo nahradená; existujúci setup ju nepovolí |
+| `JSON file missing` pri setup | Manifest ešte nebol vytvorený, preto dokončíme kompiláciu a `finalize` |
+| `protocol artifact changed` | Obvod alebo jeho metadata nesedia s podpísaným manifestom (obnovíme pôvodné artefakty alebo vytvoríme nové voľby) |
+| `native verifier identity changed` | Binárka Ligero bola znovu zostavená alebo nahradená, existujúci setup ju nepovolí |
 | `voter is not eligible` | Identifikátor nepatrí do podpísaného zoznamu |
-| `already cast a ballot` | Rovnaký volič odosiela iný balík; retry vykonáme pôvodným súborom |
-| Chyba HTTPS | Skontrolujeme spustené servery, správnu CA, platnosť certifikátu a jeho názov; overovanie nevypíname |
-| `different ballots` alebo `stale` | Potvrdenia sa vzťahujú na inú sadu; zopakujeme koordinované `finish` |
-| `native proof operation failed` | Dôkaz alebo jeho tajné vstupy neprešli kontrolou; diagnostika rozlišuje nesplnené R1CS a odmietnutie Ligero |
+| `already cast a ballot` | Rovnaký volič odosiela iný balík, retry vykonáme pôvodným súborom |
+| Chyba HTTPS | Skontrolujeme spustené servery, správnu CA, platnosť certifikátu a jeho názov (overovanie nevypíname) |
+| `different ballots` alebo `stale` | Potvrdenia sa vzťahujú na inú sadu, zopakujeme koordinované `finish` |
+| `native proof operation failed` | Dôkaz alebo jeho tajné vstupy neprešli kontrolou (diagnostika rozlišuje nesplnené R1CS a odmietnutie Ligero) |
 
 Zmenu parametrov alebo aktualizáciu aplikácie robíme pred prípravou
 nového setupu. Automatická migrácia pôvodných hlasov do iných záväzkov
