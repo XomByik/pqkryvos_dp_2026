@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 820"
+     role="img" aria-labelledby="title description">
+  <title id="title">Architektúra protokolu PQKryvos</title>
+  <desc id="description">Volič odošle tri záväzky, tri šifrované podiely,
+    jeden spoločný dôkaz a podpis na nástenku. Tri autority preveria
+    otvorenia, doložia prípadnú námietku dôkazom dešifrovania a potvrdia
+    rovnakú sadu. Šifrované agregáty smerujú iba autorite 0, ktorá vytvorí
+    dôkaz víťazov voči súčtu prijatých záväzkov. Verejný overovateľ
+    preverí celý záznam bez poznania počtov jednotlivých možností.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="8" refX="8" refY="4"
+            orient="auto">
+      <path d="M0 0 L8 4 L0 8" fill="none" stroke="#111"/>
+    </marker>
+    <style>
+      text { fill:#111; font-family:"Times New Roman",serif;
+             font-size:20px; text-anchor:middle; }
+      .heading { font-size:24px; }
+      .small { font-size:18px; }
+      .box { fill:#fff; stroke:#111; stroke-width:1; }
+      .line { fill:none; stroke:#111; stroke-width:1; }
+      .flow { fill:none; stroke:#111; stroke-width:1;
+              marker-end:url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1280" height="820" fill="#fff"/>
+  <text class="heading" x="640" y="43">Záväzky, kontrola podielov a skrytý výsledok</text>
+  <path class="line" d="M40 66 H1240"/>
+
+  <!-- Public record and one canonical inspection set. -->
+  <path class="flow" d="M345 180 H445"/>
+  <path class="flow" d="M825 180 H960"/>
+  <path class="line" d="M635 270 V330"/>
+  <path class="flow" d="M635 330 H201 Q195 330 195 336 V390"/>
+  <path class="flow" d="M635 330 V390"/>
+  <path class="flow" d="M635 330 H1069 Q1075 330 1075 336 V390"/>
+
+  <!-- Private aggregates are ML-KEM envelopes addressed to trustee 0. -->
+  <path class="flow" d="M195 510 V584 Q195 590 201 590
+                         H529 Q535 590 535 596 V650"/>
+  <path class="flow" d="M635 510 V650"/>
+  <path class="flow" d="M1075 510 V584 Q1075 590 1069 590
+                         H741 Q735 590 735 596 V650"/>
+  <path class="flow" d="M840 715 H1244 Q1250 715 1250 709 V306
+                         Q1250 300 1244 300 H1201
+                         Q1195 300 1195 294 V270"/>
+
+  <text class="small" x="395" y="164">balík</text>
+  <text class="small" x="892" y="164">záznamy</text>
+  <rect x="538" y="292" width="194" height="27" fill="#fff"/>
+  <text class="small" x="635" y="312">spoločná sada H</text>
+  <text class="small" x="360" y="575">obálka agregátu S₀, R₀</text>
+  <text class="small" x="910" y="575">obálka agregátu S₂, R₂</text>
+  <text class="small" x="725" y="621">S₁, R₁</text>
+  <text class="small" x="1040" y="696">víťazi a dôkaz πᵣ</text>
+
+  <rect class="box" x="45" y="120" width="300" height="150"/>
+  <text class="heading" x="195" y="150">Volič</text>
+  <text x="195" y="181">cₖ = Com(vₖ, rₖ), ctₖ</text>
+  <text x="195" y="211">πᵦ : Com(v, r̄) = Σ cₖ</text>
+  <text class="small" x="195" y="243">podpis celého balíka ML-DSA</text>
+
+  <rect class="box" x="445" y="120" width="380" height="150"/>
+  <text class="heading" x="635" y="150">Verejná nástenka</text>
+  <text x="635" y="181">podpis, oprávnenosť, πᵦ</text>
+  <text x="635" y="211">overené námietky s πᵈ</text>
+  <text class="small" x="635" y="243">uzavretie cez tri zhodné ACK(H)</text>
+
+  <rect class="box" x="960" y="120" width="270" height="150"/>
+  <text class="heading" x="1095" y="150">Verejné overenie</text>
+  <text class="small" x="1095" y="181">hlasy, námietky, ACK</text>
+  <text x="1095" y="211">C = Σ prijaté cᵢ,ₖ</text>
+  <text class="small" x="1095" y="243">πᵣ a potvrdenie voliča</text>
+
+  <rect class="box" x="55" y="390" width="280" height="120"/>
+  <text class="heading" x="195" y="421">Autorita 0</text>
+  <text class="small" x="195" y="451">otvorenie ct₀; kontrola c₀</text>
+  <text class="small" x="195" y="481">námietka πᵈ alebo ACK(H)</text>
+
+  <rect class="box" x="495" y="390" width="280" height="120"/>
+  <text class="heading" x="635" y="421">Autorita 1</text>
+  <text class="small" x="635" y="451">otvorenie ct₁; kontrola c₁</text>
+  <text class="small" x="635" y="481">námietka πᵈ alebo ACK(H)</text>
+
+  <rect class="box" x="935" y="390" width="280" height="120"/>
+  <text class="heading" x="1075" y="421">Autorita 2</text>
+  <text class="small" x="1075" y="451">otvorenie ct₂; kontrola c₂</text>
+  <text class="small" x="1075" y="481">námietka πᵈ alebo ACK(H)</text>
+
+  <rect class="box" x="430" y="650" width="410" height="130"/>
+  <text class="heading" x="635" y="681">Určená autorita 0</text>
+  <text x="635" y="713">πᵣ : Com(T, r) = C</text>
+  <text class="small" x="635" y="743">T a r zostávajú v súkromných vstupoch</text>
+  <text class="small" x="635" y="766">prenos agregátov: ML-KEM a ML-DSA</text>
+</svg>

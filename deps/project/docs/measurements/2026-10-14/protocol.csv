@@ -1,0 +1,10 @@
+operation,milliseconds,json_bytes
+ballot_prove,18248.2,5019234
+ballot_verify,13333.6,5012589
+second_ballot_prove,17928.8,5019547
+complaint_prove,11334.1,3921468
+complaint_verify,8628.97,17
+result_prove,35865.6,21785183
+complete_result_verify,62433,217
+tie_result_prove,36775.9,17863624
+empty_result_prove,31907.3,6798251

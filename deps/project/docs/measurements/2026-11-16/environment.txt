@@ -1,0 +1,21 @@
+Date: 2026-11-16
+Execution: Ubuntu 24.10 under WSL 2, x86-64
+Host CPU: AMD Ryzen 7 5800X3D, 8 physical cores / 16 logical processors
+WSL memory limit: 16 GiB
+Compiler: GCC 14.2
+Proof field: native libff::goldilocks_Fp, two fixed reduction folds
+Proof RNG: std::random_device with rejection sampling
+Parallelism: OpenMP, OMP_NUM_THREADS=8
+Transport: TLS 1.3, ML-KEM-768 key exchange, ML-DSA-65 authentication
+OpenSSL: 3.5.9
+Protocol: PQKryvos parliamentary demo, three authorities, two ballots
+Measurements: one end-to-end run; two sequential ballots, not a median
+Integrity: both ballots accepted and verified; result and preferences
+           independently verified after election closure
+
+The proof-generation value is the client-side preparation interval.
+The HTTPS acceptance value starts after the proof package is ready and
+ends with the authority response. The total is their sum; it is the
+relevant measure from the start of proof generation through acceptance.
+GUI precomputation overlaps proof generation with the voter's review
+step, so its final confirmation-to-response time is the HTTPS interval.

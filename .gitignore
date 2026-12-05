@@ -1,0 +1,15 @@
+# Nazov projektu: Testovaci volebny system PQKryvos
+# Subor: .gitignore
+# Verzia: 0.1.0
+# Datum: 13.10.2026
+# Autor: Kamil Berecky (autor projektu); Codex (implementacne upravy)
+# Popis: Vylucenie zostaveni, osobnych dat, klucov a docasnych suborov.
+# Vyuzite zdroje: https://git-scm.com/docs/gitignore
+/build/
+/data/
+/keys/
+/certs/
+/test-data/
+__pycache__/
+*.pyc
+*.tmp

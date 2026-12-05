@@ -1,0 +1,14 @@
+Platform: Windows 11 x64
+CPU: AMD Ryzen 7 5800X3D
+Compiler: MinGW GCC 13.1 (Qt MinGW kit)
+Build: Release
+Proof profile: isolated local test profile; test credentials only
+Proof executable: native pqvote-proof.exe via vote-client
+GUI: current pqkryvos-windows/package/vote-gui.exe
+OpenMP experiment: OMP_NUM_THREADS=1, 4, and 8
+Network: direct proof generation did not include HTTPS submission
+Security: current secure std::random_device implementation
+Clean-path reruns: PATH contained only the app package and Windows system
+directories; packaged OpenMP runtime loaded successfully.
+Full vote-client create timings on those reruns: 10.39 s, 10.39 s, 10.44 s.
+These include client startup, proof creation, and ballot file output.

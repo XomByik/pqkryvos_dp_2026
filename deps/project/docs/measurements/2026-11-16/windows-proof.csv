@@ -1,0 +1,8 @@
+profile,OMP_NUM_THREADS,proof_generation_seconds,result
+native-default,default,9.94,success
+native-single,1,9.58,success
+native-four,4,9.64,success
+native-eight,8,9.73,success
+packaged-client-clean-path-1,default,10.39,success
+packaged-client-clean-path-2,default,10.39,success
+packaged-client-clean-path-3,default,10.44,success
