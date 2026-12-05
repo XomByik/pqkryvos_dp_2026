@@ -6,7 +6,9 @@ podpísaný hlas na spoločnú nástenku. Hlas obsahuje tri záväzky, tri
 šifrované podiely a jeden dôkaz platnosti ich súčtu. Po uzavretí
 hlasovania autority overia svoje podiely, preukážu prípadné chyby
 a potvrdia rovnakú sadu hlasov. Určená autorita následne vytvorí dôkaz
-výsledku, ktorý možno overiť bez zverejnenia počtov pre jednotlivé možnosti.
+výsledku. Podľa nastavenia volieb sa výsledný záznam obmedzí iba na víťazov
+a celkový počet hlasov (`hidden`), alebo overene zverejní aj presné počty pre
+každého kandidáta (`public`) bez odhalenia jednotlivých hlasov.
 
 Implementácia pokrýva prípravu volieb, oprávnenosť voličov, hlasovanie,
 záväzky BDLOP, overiteľné námietky, agregáciu a verejné overenie výsledku.
@@ -18,8 +20,6 @@ systém na organizovanie skutočných volieb. Pôvodnú implementáciu Ligero sm
 [Protokol a dôkazové väzby](deps/project/docs/PQKRYVOS.md) ·
 [Implementácia](deps/project/docs/IMPLEMENTATION.md) · [Testovanie](deps/project/docs/TESTING.md) ·
 [Merania](deps/project/docs/PERFORMANCE.md) · [Terminológia](deps/project/docs/GLOSSARY.md)
-
-[Parlamentná testovacia voľba](deps/project/docs/TEST_DATA.md)
 
 
 ## Účastníci a architektúra
@@ -91,7 +91,7 @@ nie simulované príznaky platnosti. Tri typy dôkazov majú odlišnú úlohu:
 | --- | --- | --- |
 | Platnosť hlasu | Súčet troch záväzkov sa otvorí na jeden platný hlas | Hlas a súčet otváracej náhodnosti |
 | Správne dešifrovanie | Daný ML-KEM šifrový text sa dešifruje na preukázanú hodnotu | Krátke polynómy tajného kľúča a pomocné hodnoty |
-| Správnosť výsledku | Agregovaný záväzok prijatých hlasov sa otvorí na počty s uvedenými víťazmi | Počty a agregovaná otváracia náhodnosť |
+| Správnosť výsledku | Agregovaný záväzok prijatých hlasov sa otvorí na počty s uvedenými víťazmi (v režime `public` aj s presnými počtami) | Počty (v režime `hidden`) a agregovaná otváracia náhodnosť |
 
 V námietke sa odhalí hodnota potrebná na verejnú kontrolu konkrétnej
 chybnej obálky. Tajný kľúč autority sa nepublikuje. Nástenka vyradí hlas
@@ -99,8 +99,9 @@ až po overení dôkazu a skutočnej neplatnosti jeho otvorenia.
 
 ## Priebeh volieb
 
-1. Vytvoríme parametre, kľúče a zoznam oprávnených voličov. Zostavíme
-   päť obvodov a podpíšeme nemenný manifest ich identít.
+1. Vytvoríme parametre, kľúče, zoznam oprávnených voličov a zvolíme režim
+   výsledku (`hidden` pre skrytie počtov alebo `public` pre presné počty
+   kandidátov). Zostavíme päť obvodov a podpíšeme nemenný manifest.
 2. Volič pripraví podpísaný balík so záväzkami, obálkami a dôkazom hlasu.
    Nástenka preverí oprávnenosť, podpis, dôkaz a duplicity.
 3. Administratívnym podpisom ukončíme prijímanie hlasov. Každá autorita
@@ -111,9 +112,11 @@ až po overení dôkazu a skutočnej neplatnosti jeho otvorenia.
    výsledku. Verejný záznam obsahuje víťazov, dôkazy a uzavretú nástenku.
 
 Pri rovnosti najvyšších počtov sú víťazmi všetky zhodné možnosti. Voľby
-bez započítaného hlasu majú zoznam víťazov `[0, 0, 0]`. Verejný je počet započítaných a vyradených hlasov, kým počty pre jednotlivé možnosti sú skryté.
-Určená autorita ich pri vytváraní dôkazu pozná. Skrývanie výsledku sa preto
-vzťahuje na verejnosť, nie na túto autoritu.
+bez započítaného hlasu majú zoznam víťazov `[0, 0, 0]`. Vždy je verejný
+počet započítaných a vyradených hlasov. V režime `hidden` sú počty pre
+jednotlivých kandidátov skryté pred verejnosťou, v režime `public` sú
+overene zverejnené v poli `counts` bez ohrozenia tajnosti jednotlivých
+hlasov. Určená autorita 0 počty pri vytváraní dôkazu pozná v oboch režimoch.
 
 ## Kryptografické mechanizmy
 
@@ -155,7 +158,7 @@ aplikáciu a natívny dôkazový program:
 ```bash
 make test
 
-./build/vote-setup build/pqkryvos-artifacts 3
+./build/vote-setup build/pqkryvos-artifacts 3 hidden
 bash deps/project/scripts/build_protocol.sh build/pqkryvos-artifacts
 ./build/vote-setup finalize build/pqkryvos-artifacts
 ```
@@ -169,8 +172,9 @@ Docker, Python ani Node.js sa na tento tok nepoužívajú.
 V Linuxe aj vo Windows zostavíme príkazové nástroje cez spoločný
 `Makefile`. Spustíme `make` a potom `make test`. Ak máme vo Windows
 GNU Make pod názvom `mingw32-make`, použijeme tento názov príkazu.
-V Linuxe a WSL spustíme parlamentnú skúšku s dvoma hlasmi príkazom
-`make demo`.
+V Linuxe a WSL spustíme interaktívnu terminálovú ukážku (výber režimu
+`hidden` alebo `public` a voľby kandidátov bez diakritiky) príkazom
+`make demo`, prípadne neinteraktívne cez `TALLY_MODE=public make demo`.
 
 ## Hranice experimentálnej implementácie
 

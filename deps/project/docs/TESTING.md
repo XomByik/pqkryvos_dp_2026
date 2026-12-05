@@ -21,19 +21,18 @@ celého protokolu.
 bash deps/project/scripts/test_fft_grouped.sh
 ```
 
-Parlamentný sieťový test možno spustiť aj s inou pripravenou sadou:
+Ukážkový sieťový test s výberom režimu výsledku (`hidden` alebo `public`)
+a voľby kandidátov v termináli spúšťa skript:
 
 ```bash
-bash deps/project/scripts/test_parliamentary_election.sh <artefakty> <tls>
+TALLY_MODE=public DEMO_CHOICES=1,1,0 bash deps/project/scripts/run_demo.sh
 ```
 
-Prvý argument je priečinok artefaktov, druhý priečinok certifikátov.
-Test potrebuje voľné porty `8540` až `8542` a vytvorí vlastné dočasné
-stavy uzlov. Preverí dva hlasy, preferencie a výsledok po uzavretí.
-Klient `openssl s_client` v teste vynúti TLS 1.3, skupinu ML-KEM-768
-a podpis servera ML-DSA-65. Testovacia séria z 15.11.2026 prešla
-s OpenSSL 3.5.9 a zaznamenala tvorbu dôkazu aj čas jeho sieťového
-overenia, podrobnosti sú v [meraniach](PERFORMANCE.md).
+Bez nastavenia `TALLY_MODE` sa skript v interaktívnom termináli opýta na
+režim počtov a voľby troch voličov (všetky výpisy sú bez diakritiky). Overí
+registráciu hlasov cez TLS 1.3 s ML-KEM-768 a ML-DSA-65, uzavretie sady,
+zobrazenie presných počtov (`public`) alebo ich neprítomnosť (`hidden`),
+víťazov aj overenie potvrdenia voliča.
 
 ## Aritmetika a kryptografia
 

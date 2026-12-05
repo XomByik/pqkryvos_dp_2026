@@ -199,110 +199,26 @@ template FullResult(key) {
 }
 
 /**
- * Platnost hlasovacieho listka pre volby do NR SR.
+ * Spravnost verejneho vysledku s odhalenim presnych poctov kandidatov.
  *
- * Prvych 755 binarnych udajov je ulozenych po piatich v 11-bitovych
- * poliach: 5 stran a 5 x 150 kandidatov. Jednotlive hlasy su 0/1,
- * preto sucet najviac 1000 listkov v kazdom poli nepretecie do pola
- * dalsieho udaja. Preferencie patria iba zvolenej strane a su najviac 4.
+ * Jednotlive hlasy volicov ostavaju utajene, zverejnuje sa iba agregovany
+ * pocet hlasov pre kazdeho kandidata a indikatory vitazov.
+ * @param key - Rovnake verejne parametre ako pri hlasovani.
  */
-template FullParliamentBallot(key) {
-    signal input message[486];
-    signal input randomness[13][486];
-    signal input ballot_id[4];
-    signal input ballot_id_bits[4][32];
-    signal input selection[755];
-    signal output commitment[7][486];
-    var party_sum = 0;
-    var preference_sum = 0;
-
-    for (var word = 0; word < 151; word++) {
-        var packed = 0;
-        var factor = 1;
-        for (var slot = 0; slot < 5; slot++) {
-            var index = word * 5 + slot;
-            selection[index] * (selection[index] - 1) === 0;
-            packed += selection[index] * factor;
-            factor *= 2048;
-        }
-        message[word] === packed;
-    }
-
-    for (var index = 0; index < 5; index++) {
-        party_sum += selection[index];
-    }
-    party_sum === 1;
-    for (var index = 0; index < 750; index++) {
-        var selected = selection[5 + index];
-        var party = index \ 150;
-        selected * (1 - selection[party]) === 0;
-        preference_sum += selected;
-    }
-    component preference_limit = LessEqThan(3);
-    preference_limit.in[0] <== preference_sum;
-    preference_limit.in[1] <== 4;
-    preference_limit.out === 1;
-
-    for (var index = 151; index < 486; index++) {
-        message[index] === 0;
-    }
-    for (var index = 0; index < 4; index++) {
-        var packed_id = 0;
-        var factor = 1;
-        for (var bit = 0; bit < 32; bit++) {
-            ballot_id_bits[index][bit] *
-                (ballot_id_bits[index][bit] - 1) === 0;
-            packed_id += ballot_id_bits[index][bit] * factor;
-            factor *= 2;
-        }
-        ballot_id[index] === packed_id;
-    }
-    component check = CheckedCommitment(key, 3);
-    check.message <== message;
-    check.randomness <== randomness;
-    commitment <== check.commitment;
-}
-
-/** Verejne overenie 755 agregovanych poctov a spravneho zaviazania. */
-template FullParliamentResult(key) {
+template FullPublicResult(key) {
     signal input message[486];
     signal input randomness[13][486];
     signal input count;
-    signal input tally[151];
     signal output commitment[7][486];
-    signal digits[151][5];
-    component word_bits[151];
-    component limits[151][5];
-    component count_bits = Num2Bits(10);
-    component count_limit = LessThan(10);
-    count_bits.in <== count;
-    count_limit.in[0] <== count;
-    count_limit.in[1] <== 1001;
-    count_limit.out === 1;
-
-    for (var word = 0; word < 151; word++) {
-        tally[word] === message[word];
-        word_bits[word] = Num2Bits(55);
-        word_bits[word].in <== tally[word];
-        for (var slot = 0; slot < 5; slot++) {
-            var value = 0;
-            var factor = 1;
-            for (var bit = 0; bit < 11; bit++) {
-                value += word_bits[word].out[slot * 11 + bit] * factor;
-                factor *= 2;
-            }
-            digits[word][slot] <== value;
-            limits[word][slot] = LessEqThan(11);
-            limits[word][slot].in[0] <== value;
-            limits[word][slot].in[1] <== count;
-            limits[word][slot].out === 1;
-        }
+    signal output winners[3];
+    signal output counts[3];
+    component base = FullResult(key);
+    base.message <== message;
+    base.randomness <== randomness;
+    base.count <== count;
+    commitment <== base.commitment;
+    winners <== base.winners;
+    for (var i = 0; i < 3; i++) {
+        counts[i] <== message[i];
     }
-    for (var index = 151; index < 486; index++) {
-        message[index] === 0;
-    }
-    component check = CheckedCommitment(key, 3000);
-    check.message <== message;
-    check.randomness <== randomness;
-    commitment <== check.commitment;
 }

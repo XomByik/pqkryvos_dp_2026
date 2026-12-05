@@ -43,5 +43,5 @@ clean:
 	fi
 
 demo: test
-	bash $(SCRIPTS)/test_parliamentary_election.sh
+	bash $(SCRIPTS)/run_demo.sh
 endif

@@ -1,7 +1,8 @@
 # Protokol a väzby medzi dôkazmi
 
 Pri implementácii sme použili základný plnoprahový protokol PQKryvos
-a jeho variant so skrytými počtami hlasov. Táto kapitola opisuje rovnice
+a voliteľný režim so skrytými (`hidden`) alebo verejnými (`public`)
+počtami hlasov kandidátov. Táto kapitola opisuje rovnice
 realizované v našom kóde. Predlohou protokolu sú časti 2, 4 a 5
 [článku autorov](https://doi.org/10.56553/popets-2026-0164).
 
@@ -187,12 +188,16 @@ Obvod `result` dokazuje poslednú rovnicu, nulové doplnenie, rozsah
 otváracej náhodnosti a nezáporné počty troch možností. Súčet počtov
 musí byť rovný verejnému počtu započítaných hlasov. Každý víťaz musí
 dosahovať maximum a každý maximálny počet musí byť označený za víťaza.
-Pri nulovom počte sú všetky príznaky víťazov nulové.
+Pri nulovom počte sú všetky príznaky víťazov nulové. V režime `hidden`
+(`FullResult`) ostávajú počty `T` súkromné. V režime `public`
+(`FullPublicResult`) sa k verejným výstupom pripojí pole `counts[3]`
+viazané na `T[0..2]`, zatiaľ čo jednotlivé hlasy ostávajú utajené.
 
 Verejný overovateľ preverí manifest, podpisy, hlasy, námietky a ACK.
 Sám obnoví `C` z tej istej sady a porovná ho s verejným vstupom dôkazu
-výsledku. Počty `T` ani náhodnosť `r` do verejného záznamu nevstupujú.
-Určená autorita ich pozná, keďže ich potrebuje pri dokazovaní.
+výsledku. Náhodnosť `r` ani jednotlivé podiely do verejného záznamu
+nikdy nevstupujú. Určená autorita 0 pozná celkové počty `T` v oboch
+režimoch, keďže ich potrebuje pri dokazovaní.
 
 ## Presnosť obvodov a rozsah inštancie
 

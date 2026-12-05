@@ -16,7 +16,6 @@
 #include "client.h"
 #include "vote_types.h"
 #include "httplib.h"
-#include <charconv>
 #include <iostream>
 #include <vector>
 #ifndef _WIN32
@@ -26,30 +25,34 @@
 namespace {
 using namespace pqkryvos;
 
-/** Parsovanie ciarkou oddeleneho zoznamu kandidatov bez ciastocnych hodnot. */
-std::vector<std::size_t> parse_preferences(std::string_view text) {
-    std::vector<std::size_t> values;
-    if (text == "-")
-        return values;
-    std::size_t start = 0;
-    while (start < text.size()) {
-        const auto end = text.find(',', start);
-        const auto token = text.substr(
-            start, end == std::string_view::npos
-                       ? text.size() - start
-                       : end - start);
-        std::size_t value = 0;
-        const auto parsed = std::from_chars(
-            token.data(), token.data() + token.size(), value);
-        if (token.empty() || parsed.ec != std::errc() ||
-            parsed.ptr != token.data() + token.size())
-            throw std::runtime_error("invalid candidate preference list");
-        values.push_back(value);
-        if (end == std::string_view::npos)
-            break;
-        start = end + 1;
+/** Vypis prehladneho vysledku volieb do terminalu bez diakritiky. */
+void print_result_summary(const Json &verification) {
+    const auto mode =
+        verification.value("tally_mode", std::string("hidden"));
+    std::cerr << "\n=== Election Result Summary ===\n"
+              << "Tally mode: " << mode << '\n'
+              << "Accepted votes: " << verification.at("accepted_count") << '\n'
+              << "Excluded votes: " << verification.at("excluded_count")
+              << '\n';
+    if (mode == "public" && verification.contains("counts")) {
+        const auto &counts = verification.at("counts");
+        for (std::size_t i = 0; i < counts.size(); ++i)
+            std::cerr << "  Candidate " << i << ": " << counts.at(i) << '\n';
+    } else {
+        std::cerr << "  Candidate counts: hidden (tally-hiding)\n";
     }
-    return values;
+    const auto &winners = verification.at("winners");
+    std::cerr << "Winner(s):";
+    bool any = false;
+    for (std::size_t i = 0; i < winners.size(); ++i) {
+        if (winners.at(i) == 1) {
+            std::cerr << (any ? ", " : " ") << "Candidate " << i;
+            any = true;
+        }
+    }
+    if (!any)
+        std::cerr << " none";
+    std::cerr << "\n===============================\n";
 }
 
 } // namespace
@@ -237,9 +240,9 @@ int main(int argc, char **argv) {
         if (argc < 4) {
             std::cerr << "usage: vote-client <artifacts> create "
                          "<voter> <voter.sk> <choice> <ballot.json>\n"
-                         "       vote-client <artifacts> create "
-                         "<voter> <voter.sk> --parliament <party> "
-                         "<candidate,candidate,...|-> <ballot.json>\n"
+                         "       vote-client <artifacts> create-cast "
+                         "<voter> <voter.sk> <choice> <ballot.json> "
+                         "<ca.pem> <receipt.json>\n"
                          "       vote-client <artifacts> cast "
                          "<ca.pem> <ballot.json> <receipt.json>\n"
                          "       vote-client <artifacts> finish "
@@ -257,31 +260,20 @@ int main(int argc, char **argv) {
             crypto::clear_secret(secret);
             write_json(std::filesystem::absolute(argv[6]), ballot);
             std::cout << "Ballot generated; awaiting board verification.\n";
-        } else if (command == "create" && argc == 9 &&
-                   std::string(argv[5]) == "--parliament") {
-            auto secret = crypto::read_binary(argv[4]);
-            const auto preferences = parse_preferences(argv[7]);
-            const auto ballot = protocol.make_parliament_ballot(
-                argv[3], secret, std::stoul(argv[6]), preferences);
-            crypto::clear_secret(secret);
-            write_json(std::filesystem::absolute(argv[8]), ballot);
-            std::cout << "Parliamentary ballot generated.\n";
-        } else if (command == "create-cast" && argc == 11 &&
-                   std::string(argv[5]) == "--parliament") {
+        } else if (command == "create-cast" && argc == 9) {
             const auto board = request(
                 protocol.setup.at("nodes").at(0).at("url").get<std::string>(),
-                argv[9], "/v2/board");
+                argv[7], "/v2/board");
             const auto payload = verify_object(
                 board, protocol.node_key(0, "sign_pk"), "board");
             if (payload.at("phase") != "voting")
                 throw std::runtime_error("voting is closed");
             auto secret = crypto::read_binary(argv[4]);
-            const auto ballot = protocol.make_parliament_ballot(
-                argv[3], secret, std::stoul(argv[6]),
-                parse_preferences(argv[7]));
+            const auto ballot =
+                protocol.make_ballot(argv[3], secret, std::stoul(argv[5]));
             crypto::clear_secret(secret);
-            write_json(std::filesystem::absolute(argv[8]), ballot);
-            register_ballot(protocol, argv[9], ballot, argv[10]);
+            write_json(std::filesystem::absolute(argv[6]), ballot);
+            register_ballot(protocol, argv[7], ballot, argv[8]);
             std::cout << "Ballot registered on the signed bulletin board.\n";
         } else if (command == "cast" && argc == 6) {
             const auto ballot = read_json(argv[4]);
@@ -294,6 +286,7 @@ int main(int argc, char **argv) {
             // Uloz az overeny zaznam a pouzi uz vypocitane zhrnutie.
             const auto verification = protocol.verify_result(result);
             write_json(std::filesystem::absolute(argv[5]), result);
+            print_result_summary(verification);
             std::cout << verification.dump() << '\n';
         } else if (command == "verify" && (argc == 4 || argc == 5)) {
             const auto result = read_json(argv[3], 512 * 1024 * 1024);
@@ -301,6 +294,7 @@ int main(int argc, char **argv) {
             if (argc == 5)
                 verification["receipt"] =
                     protocol.verify_receipt(read_json(argv[4]), result);
+            print_result_summary(verification);
             std::cout << verification.dump() << '\n';
         } else {
             throw std::runtime_error("invalid protocol client arguments");

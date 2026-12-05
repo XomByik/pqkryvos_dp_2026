@@ -157,21 +157,6 @@ public:
                      std::size_t choice) const;
 
     /**
-     * Vytvori dokazany parlamentny hlas s jednou stranou a 0 az 4
-     * prednostnymi hlasmi pre kandidatov tej istej strany.
-     * @param voter - Opravneny identifikator zo setupu.
-     * @param secret_key - Zodpovedajuci sukromny ML-DSA kluc.
-     * @param party - Index strany v rozsahu 0 az 4.
-     * @param preferences - Unikatne indexy kandidatov 0 az 149.
-     * @return Podpisany verejny hlas s Ligero dokazom platnosti.
-     */
-    Json make_parliament_ballot(
-        const std::string &voter,
-        std::string_view secret_key,
-        std::size_t party,
-        const std::vector<std::size_t> &preferences) const;
-
-    /**
      * Podpis, opravnenost, format a dokaz voci suctu troch zavazkov.
      * @param record - Nedoverovany podpisany verejny hlas.
      * @return Overeny payload; nezapisuje ho do nastenky.
@@ -252,11 +237,6 @@ public:
     Json verify_receipt(const Json &receipt, const Json &result);
 
 private:
-    /** Spolocna tvorba hlasu pre oba demonstracne formaty. */
-    Json make_ballot_message(const std::string &voter,
-                             std::string_view secret_key,
-                             const bdlop::Polynomial &message,
-                             const std::vector<std::size_t> &selection) const;
     /**
      * Opatovne overenie overovatela a suborov jedneho dokazoveho obvodu.
      * @param circuit - ballot, result alebo dec_0 az dec_2.

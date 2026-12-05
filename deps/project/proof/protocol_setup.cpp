@@ -68,7 +68,7 @@ void write_parameters(const bdlop::Key &key,
  */
 void write_circuits(const bdlop::Key &key,
                     const std::filesystem::path &directory,
-                    bool parliament) {
+                    bool public_tally) {
     std::ofstream parameters(directory / "bdlop_parameters.circom");
     parameters << "pragma circom 2.2.3;\n"
                   "function commitmentKey() {\n"
@@ -95,12 +95,11 @@ void write_circuits(const bdlop::Key &key,
                       .dump()
                << ";\ninclude \"bdlop_parameters.circom\";\n";
         if (std::string(name) == "ballot") {
-            output << "component main {public [ballot_id]} = ";
-            output << (parliament ? "FullParliamentBallot" : "FullBallot");
-            output << "(commitmentKey());\n";
-        } else if (parliament) {
-            output << "component main {public [count, tally]} = "
-                      "FullParliamentResult(commitmentKey());\n";
+            output << "component main {public [ballot_id]} = "
+                      "FullBallot(commitmentKey());\n";
+        } else if (public_tally) {
+            output << "component main {public [count]} = "
+                      "FullPublicResult(commitmentKey());\n";
         } else {
             output << "component main {public [count]} = "
                       "FullResult(commitmentKey());\n";
@@ -160,7 +159,7 @@ void write_decryption_circuit(std::string_view public_key,
  */
 void write_roles(const std::filesystem::path &directory,
                  std::size_t voter_count,
-                 bool parliament) {
+                 bool public_tally) {
     if (voter_count < 1 || voter_count > 1000)
         throw std::runtime_error("eligible voter count must be 1..1000");
     auto authority = crypto::generate_mldsa65();
@@ -169,20 +168,10 @@ void write_roles(const std::filesystem::path &directory,
                          true);
     json draft = {{"version", "PQKRYVOS-2"},
                   {"election", vote::random_id()},
+                  {"tally_mode", public_tally ? "public" : "hidden"},
                   {"authority_pk", vote::hex(authority.public_key)},
                   {"nodes", json::array()},
                   {"voters", json::object()}};
-    if (parliament) {
-        draft["election_rules"] = {
-            {"type", "slovak-nr-demo"},
-            {"seats", 150},
-            {"party_threshold_percent", 5},
-            {"preference_limit", 4},
-            {"preference_threshold_percent", 3},
-            {"candidate_count_per_party", 150},
-            {"parties", {"Strana A", "Strana B", "Strana C", "Strana D",
-                         "Strana E"}}};
-    }
     crypto::clear_secret(authority.secret_key);
     for (std::size_t node = 0; node < 3; ++node) {
         auto signing = crypto::generate_mldsa65();
@@ -259,10 +248,10 @@ void finalize(const std::filesystem::path &directory) {
 }
 
 /**
- * Replace only the trusted native verifier identity in a signed demo setup.
- * @param directory - Existing test election artifact directory.
- * @param verifier - Native proof executable used by this platform.
- * The authority signature and circuit manifest are checked before updating.
+ * Obnovi iba identitu nativneho overovatela v podpisanom setupe.
+ * @param directory - Existujuci priecinok artefaktov volieb.
+ * @param verifier - Nativna binarka overovatela na tejto platforme.
+ * Podpis autority aj hashe vsetkych obvodov sa pred zapisom overia.
  */
 void refresh_verifier(const std::filesystem::path &directory,
                       const std::filesystem::path &verifier) {
@@ -331,7 +320,7 @@ int main(int argc, char **argv) {
         }
         if (argc < 2 || argc > 4) {
             std::cerr << "usage: vote-setup <new-artifact-directory> "
-                         "[eligible-count] [parliament]\n"
+                         "[eligible-count] [hidden|public]\n"
                          "       vote-setup finalize <artifact-directory>\n"
                          "       vote-setup refresh-verifier "
                          "<artifact-directory> <proof-executable>\n";
@@ -343,15 +332,22 @@ int main(int argc, char **argv) {
         std::filesystem::create_directories(directory);
         const auto key = bdlop::generate_key();
         write_parameters(key, directory);
-        const bool parliament = argc == 4 &&
-                                std::string(argv[3]) == "parliament";
-        if (argc == 4 && !parliament)
-            throw std::runtime_error("unknown election profile");
-        write_circuits(key, directory, parliament);
+        bool public_tally = false;
+        if (argc == 4) {
+            const std::string mode = argv[3];
+            if (mode == "public" || mode == "--public-tally")
+                public_tally = true;
+            else if (mode != "hidden" && mode != "--hide-tally")
+                throw std::runtime_error(
+                    "tally mode must be hidden or public");
+        }
+        write_circuits(key, directory, public_tally);
         write_roles(directory,
                     argc >= 3 ? std::stoul(argv[2]) : 3,
-                    parliament);
-        std::cout << "Created BDLOP parameters, roles and five circuits.\n";
+                    public_tally);
+        std::cout << "Created BDLOP parameters, roles and five circuits "
+                     "(tally_mode="
+                  << (public_tally ? "public" : "hidden") << ").\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

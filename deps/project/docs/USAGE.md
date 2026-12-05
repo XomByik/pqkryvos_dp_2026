@@ -3,11 +3,12 @@
 [README](../../../README.md) · [Inštalácia](INSTALLATION.md) ·
 [Protokol](PQKRYVOS.md)
 
-Pre päť strán, 150 kandidátov na listine a desať voličov použite
-pripravenú sadu a postup v [TEST_DATA.md](TEST_DATA.md). Tá zahŕňa
-prednostné hlasy aj výpočet podielov a mandátov.
+Všetky pokyny a skripty v termináli sú bez diakritiky. Na interaktívnu
+ukážku v Ubuntu pod WSL s výberom skrytia (`hidden`) alebo zverejnenia
+(`public`) počtov hlasov možno rovno spustiť `make demo` alebo
+`bash deps/project/scripts/run_demo.sh`.
 
-Nasledujúci postup vykonáme v Ubuntu vo WSL po zostavení aplikácie,
+Nasledujúci ručný postup vykonáme v Ubuntu vo WSL po zostavení aplikácie,
 natívneho Ligero programu a podpísaní setupu. Voľby používajú tri možnosti
 označené `0`, `1` a `2`. Predvolený setup vytvorí oprávnených voličov
 `voter-001`, `voter-002` a `voter-003`.
@@ -18,14 +19,17 @@ Prejdeme do pracovného priečinka a pripravíme nové voľby:
 
 ```bash
 cd "$HOME/dp2026/pqkryvos_voting_system"
-./build/vote-setup build/pqkryvos-artifacts 3
+./build/vote-setup build/pqkryvos-artifacts 3 hidden
 bash deps/project/scripts/build_protocol.sh build/pqkryvos-artifacts
 ./build/vote-setup finalize build/pqkryvos-artifacts
 bash deps/project/scripts/generate_dev_certs.sh certs/demo-01
 mkdir -p data/demo-01
 ```
 
-Ak už setup máme, prvé tri príkazy neopakujeme. Generátor odmietne
+Posledný argument pri `vote-setup` určuje, či sú počty pre jednotlivých
+kandidátov po skončení volieb skryté (`hidden`, predvolené) alebo verejne
+zobrazené a dokázané v výsledku (`public`). Ak už setup máme, prvé tri
+príkazy neopakujeme. Generátor odmietne
 prepísať existujúce parametre. Pre ďalšie voľby zvolíme nový priečinok,
 napríklad `build/election-02`. Každý setup má novú kryptografickú identitu.
 
@@ -138,9 +142,10 @@ a prípadné námietky, získa spoločné ACK a prenesie šifrované agregáty.
 Autorita 0 vytvorí dôkaz výsledku. Klient celý výsledok overí a až potom
 ho uloží. Administratívny kľúč neposkytuje prístup k otvoreným agregátom.
 
-Výpis obsahuje napríklad `accepted_count: 1`, `excluded_count: 0`
-a `winners: [0,1,0]`. Jednotka označuje víťaznú druhú možnosť.
-Počty pre jednotlivé možnosti v zázname nenájdeme. Pri rovnosti
+Výpis na `stdout` má podobu JSON a v termináli (`stderr`) sa zobrazí
+prehľadný súhrn bez diakritiky vrátane počtu hlasov pre jednotlivých
+kandidátov (v režime `public`) alebo informácie o ich skrytí (`hidden`).
+Pole `winners: [0,1,0]` označuje víťazného druhého kandidáta. Pri rovnosti
 sú uvedení všetci víťazi, pri nulovom počte sú všetky príznaky nulové.
 
 Po uzavretí už nemožno pridať nový hlas. Pri prerušení môžeme `finish`
@@ -157,6 +162,9 @@ spojenie ani tajné kľúče:
 ./build/vote-client build/pqkryvos-artifacts verify \
   data/demo-01/result.json
 ```
+
+Na vytvorenie a okamžité odoslanie hlasu v jednom príkaze možno použiť aj
+`create-cast <volic> <kluc> <volba> <ballot.json> <ca.pem> <receipt.json>`.
 
 Program overí aj hlasy a námietky v nástenke, nie iba posledný dôkaz.
 Pre individuálnu kontrolu pridáme potvrdenie voliča:

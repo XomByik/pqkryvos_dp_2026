@@ -24,7 +24,7 @@ rovnice a poradie kontrol vysvetľuje kapitola o protokole.
 | Agregát | Súčet všetkých relevantných podielov alebo záväzkov |
 | ACK | Podpísané potvrdenie presného obsahu nástenky a počtu započítaných hlasov |
 | Námietka | Podpísaný záznam s dôkazom nesprávneho otvorenia konkrétneho hlasu |
-| Skrývanie počtov | Verejnosť pozná víťazov a počet započítaných hlasov, ale nepozná rozdelenie počtov medzi možnosti |
+| Skrývanie počtov | Režim `hidden`, v ktorom verejnosť pozná víťazov a celkový počet hlasov, nie však počty jednotlivých kandidátov (v režime `public` sa zverejnia aj počty) |
 | Idempotencia | Opakovanie rovnakej operácie nepridá ďalší hlas ani nezmení uzavretý výsledok |
 
 ## Záväzky a dôkazy

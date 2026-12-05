@@ -39,159 +39,14 @@ extern char **environ;
 #endif
 namespace pqkryvos {
 namespace {
-constexpr std::size_t parliament_parties = 5;
-constexpr std::size_t candidates_per_party = 150;
-constexpr std::size_t parliament_values = 755;
-constexpr std::size_t packed_values = 151;
-constexpr std::uint64_t ballot_vote_scale = 100000;
-using ParliamentTally = std::array<std::uint64_t, parliament_values>;
-
-/** Zakodovanie aditivnych 11-bitovych pocitadiel do polynomu spravy BDLOP. */
-bdlop::Polynomial pack_parliament(const ParliamentTally &values) {
-    bdlop::Polynomial packed{};
-    for (std::size_t index = 0; index < values.size(); ++index) {
-        if (values[index] > 1000)
-            throw std::runtime_error("parliament tally exceeds limit");
-        packed[index / 5] += values[index] << (11 * (index % 5));
-    }
-    return packed;
-}
-
-/** Dekodovanie zabalenych pocitadiel a odmietnutie nepouzitych koeficientov. */
-ParliamentTally unpack_parliament(const bdlop::Polynomial &packed) {
-    ParliamentTally values{};
-    for (std::size_t index = 0; index < values.size(); ++index)
-        values[index] = (packed[index / 5] >> (11 * (index % 5))) & 2047;
-    for (std::size_t index = packed_values; index < packed.size(); ++index)
-        if (packed[index] != 0)
-            throw std::runtime_error("parliament tally has extra data");
-    return values;
-}
-
-/** Vypocet kvora, mandatov a poradia zvolenych kandidatov podla SR. */
-Json parliament_results(const ParliamentTally &tally,
-                        std::size_t count,
-                        const Json &rules) {
-    if (rules.value("type", std::string()) != "slovak-nr-demo" ||
-        rules.value("seats", 0) != 150 ||
-        rules.value("party_threshold_percent", 0) != 5 ||
-        rules.value("preference_limit", 0) != 4 ||
-        rules.value("preference_threshold_percent", 0) != 3 ||
-        rules.value("candidate_count_per_party", 0) != 150 ||
-        !rules.contains("parties") || rules["parties"].size() != 5)
-        throw std::runtime_error("unsupported parliamentary election rules");
-
-    std::uint64_t party_sum = 0;
-    for (std::size_t party = 0; party < 5; ++party)
-        party_sum += tally[party];
-    if (party_sum != count)
-        throw std::runtime_error("party totals do not match valid ballots");
-
-    std::array<bool, 5> qualified{};
-    std::array<std::uint64_t, 5> scaled{};
-    std::array<std::uint64_t, 5> remainder{};
-    std::uint64_t qualifying_votes = 0;
-    for (std::size_t party = 0; party < 5; ++party) {
-        qualified[party] = count != 0 && tally[party] * 100 >= count * 5;
-        if (qualified[party]) {
-            scaled[party] = tally[party] * ballot_vote_scale;
-            qualifying_votes += scaled[party];
-        }
-    }
-
-    std::array<std::uint64_t, 5> seats{};
-    std::vector<std::size_t> ranked;
-    for (std::size_t party = 0; party < 5; ++party)
-        if (qualified[party])
-            ranked.push_back(party);
-
-    if (!ranked.empty()) {
-        // Skalovanie testovacich hlasov, aby delitel 151 zostal nenulovy.
-        const auto quota = (qualifying_votes + 75) / 151;
-        if (quota == 0)
-            throw std::runtime_error("parliamentary quota is zero");
-        std::uint64_t assigned = 0;
-        for (const auto party : ranked) {
-            seats[party] = scaled[party] / quota;
-            remainder[party] = scaled[party] % quota;
-            assigned += seats[party];
-        }
-        auto lower_remainder = [&](std::size_t left, std::size_t right) {
-            if (remainder[left] != remainder[right])
-                return remainder[left] < remainder[right];
-            if (tally[left] != tally[right])
-                return tally[left] < tally[right];
-            return left > right;
-        };
-        auto higher_remainder = [&](std::size_t left, std::size_t right) {
-            if (remainder[left] != remainder[right])
-                return remainder[left] > remainder[right];
-            if (tally[left] != tally[right])
-                return tally[left] > tally[right];
-            return left < right;
-        };
-        while (assigned > 150) {
-            const auto loser = *std::min_element(
-                ranked.begin(), ranked.end(), lower_remainder);
-            if (seats[loser] == 0)
-                throw std::runtime_error("invalid parliamentary allocation");
-            --seats[loser];
-            --assigned;
-        }
-        std::sort(ranked.begin(), ranked.end(), higher_remainder);
-        for (std::size_t index = 0; assigned < 150; ++index) {
-            const auto party = ranked[index % ranked.size()];
-            if (seats[party] < candidates_per_party) {
-                ++seats[party];
-                ++assigned;
-            }
-        }
-    }
-
-    Json party_votes = Json::array();
-    Json preference_votes = Json::array();
-    Json party_seats = Json::array();
-    Json elected = Json::array();
-    for (std::size_t party = 0; party < 5; ++party) {
-        party_votes.push_back(tally[party]);
-        Json candidates = Json::array();
-        std::vector<std::size_t> preference_order;
-        for (std::size_t candidate = 0; candidate < 150; ++candidate) {
-            const auto votes = tally[5 + party * 150 + candidate];
-            candidates.push_back(votes);
-            if (qualified[party] && votes > 0 &&
-                votes * 100 >= tally[party] * 3)
-                preference_order.push_back(candidate);
-        }
-        preference_votes.push_back(std::move(candidates));
-        std::sort(preference_order.begin(), preference_order.end(),
-                  [&](std::size_t left, std::size_t right) {
-                      const auto left_votes = tally[5 + party * 150 + left];
-                      const auto right_votes = tally[5 + party * 150 + right];
-                      return left_votes != right_votes
-                                 ? left_votes > right_votes
-                                 : left < right;
-                  });
-        Json elected_party = Json::array();
-        for (const auto candidate : preference_order) {
-            if (elected_party.size() >= seats[party])
-                break;
-            elected_party.push_back(candidate);
-        }
-        for (std::size_t candidate = 0;
-             candidate < 150 && elected_party.size() < seats[party];
-             ++candidate) {
-            if (std::find(elected_party.begin(), elected_party.end(), candidate)
-                == elected_party.end())
-                elected_party.push_back(candidate);
-        }
-        elected.push_back(std::move(elected_party));
-        party_seats.push_back(seats[party]);
-    }
-    return {{"party_votes", party_votes},
-            {"preference_votes", preference_votes},
-            {"seat_allocation", party_seats},
-            {"elected_candidates", elected}};
+/** Overi podporovany rezim zverejnenia alebo skrytia poctov hlasov. */
+bool is_public_tally(const Json &setup) {
+    const auto mode = setup.value("tally_mode", std::string("hidden"));
+    if (mode == "public")
+        return true;
+    if (mode == "hidden")
+        return false;
+    throw std::runtime_error("unsupported tally mode");
 }
 
 /** Kanonicky decimalny zapis koeficientu, bez pretecenia a znamenka. */
@@ -806,6 +661,7 @@ Protocol::Protocol(const Path &artifacts)
         !setup.at("voters").is_object() || setup.at("voters").empty() ||
         setup.at("voters").size() > 1000)
         throw std::runtime_error("unsupported or invalid protocol setup");
+    (void)is_public_tally(setup);
     const char *program = std::getenv("PQVOTE_NATIVE_PROOF");
     if (program) {
         proof_program = program;
@@ -966,43 +822,6 @@ Json Protocol::make_ballot(const std::string &voter,
                            std::size_t choice) const {
     if (choice >= bdlop::choices)
         throw std::runtime_error("choice must be 0, 1, or 2");
-    bdlop::Polynomial message{};
-    message[choice] = 1;
-    return make_ballot_message(voter, secret_key, message, {});
-}
-
-Json Protocol::make_parliament_ballot(
-    const std::string &voter,
-    std::string_view secret_key,
-    std::size_t party,
-    const std::vector<std::size_t> &preferences) const {
-    if (!setup.contains("election_rules"))
-        throw std::runtime_error("setup is not a parliamentary election");
-    if (party >= parliament_parties || preferences.size() > 4)
-        throw std::runtime_error("party or preference count is invalid");
-
-    ParliamentTally selections{};
-    selections[party] = 1;
-    std::vector<std::size_t> selected{party};
-    std::set<std::size_t> unique;
-    for (const auto candidate : preferences) {
-        if (candidate >= candidates_per_party ||
-            !unique.insert(candidate).second)
-            throw std::runtime_error("candidate preference is invalid");
-        const auto index =
-            5 + party * candidates_per_party + candidate;
-        selections[index] = 1;
-        selected.push_back(index);
-    }
-    return make_ballot_message(
-        voter, secret_key, pack_parliament(selections), selected);
-}
-
-Json Protocol::make_ballot_message(const std::string &voter,
-                                   std::string_view secret_key,
-                                   const bdlop::Polynomial &message,
-                                   const std::vector<std::size_t> &selection)
-    const {
     if (!setup.at("voters").contains(voter))
         throw std::runtime_error("voter is not eligible in this setup");
     const auto key_message = "PQKRYVOS-2/local-key-check";
@@ -1012,6 +831,8 @@ Json Protocol::make_ballot_message(const std::string &voter,
             crypto::sign_ml_dsa65(secret_key, key_message)))
         throw std::runtime_error(
             "voter secret key does not match trusted setup");
+    bdlop::Polynomial message{};
+    message[choice] = 1;
     const auto shares = bdlop::split_message(message);
     std::array<Opening, 3> openings;
     Opening total;
@@ -1041,19 +862,6 @@ Json Protocol::make_ballot_message(const std::string &voter,
     ballot_witness_signals(inputs, ballot.at("ballot_id"));
     signals(inputs, "main.message", total.message);
     signals(inputs, "main.randomness", total.randomness);
-    if (setup.contains("election_rules")) {
-        std::array<unsigned, parliament_values> bits{};
-        for (const auto index : selection) {
-            if (index >= bits.size() || bits[index] != 0)
-                throw std::runtime_error("invalid parliamentary selection");
-            bits[index] = 1;
-        }
-        if (selection.empty())
-            throw std::runtime_error("parliamentary selection is missing");
-        signals(inputs, "main.selection", bits);
-    } else if (!selection.empty()) {
-        throw std::runtime_error("unexpected parliamentary selection");
-    }
     ballot["validity"] = prove("ballot", inputs);
     return sign_object(ballot, secret_key, "ballot");
 }
@@ -1247,23 +1055,24 @@ Json Protocol::make_result(const Json &signed_board,
     inputs["main.count"] = std::to_string(count);
     signals(inputs, "main.message", total.message);
     signals(inputs, "main.randomness", total.randomness);
+    const bool reveal_counts = is_public_tally(setup);
+    const auto result = winners(total, count);
+    signals(inputs, "main.winners", result);
     Json output = {{"election", setup.at("election")},
                    {"setup_hash", setup_hash},
+                   {"tally_mode", reveal_counts ? "public" : "hidden"},
                    {"board", signed_board},
                    {"board_hash", board_digest(board)},
-                   {"accepted_count", count}};
-    if (setup.contains("election_rules")) {
-        const auto tally = unpack_parliament(total.message);
-        const auto summary = parliament_results(
-            tally, count, setup.at("election_rules"));
-        for (std::size_t index = 0; index < packed_values; ++index)
-            inputs["main.tally[" + std::to_string(index) + "]"] =
-                std::to_string(total.message[index]);
-        output.update(summary);
-    } else {
-        const auto result = winners(total, count);
-        signals(inputs, "main.winners", result);
-        output["winners"] = result;
+                   {"accepted_count", count},
+                   {"winners", result}};
+    if (reveal_counts) {
+        Json counts = Json::array();
+        for (std::size_t i = 0; i < bdlop::choices; ++i) {
+            inputs["main.counts[" + std::to_string(i) + "]"] =
+                std::to_string(total.message[i]);
+            counts.push_back(total.message[i]);
+        }
+        output["counts"] = std::move(counts);
     }
     output["result"] = prove("result", inputs);
     return sign_object(output, signing_secret, "result");
@@ -1278,66 +1087,51 @@ Json Protocol::verify_result(const Json &record) {
     if (result.at("board_hash") != board_digest(board) ||
         result.at("accepted_count") != count)
         throw std::runtime_error("result does not match sealed ballot set");
+    const bool reveal_counts = is_public_tally(setup);
+    const std::string expected_mode = reveal_counts ? "public" : "hidden";
+    if (result.value("tally_mode", std::string("hidden")) != expected_mode)
+        throw std::runtime_error("result tally mode mismatches setup");
     Json expected = commitment_signals(aggregate_commitment(board, excluded));
     expected["main.count"] = std::to_string(count);
-    Json summary;
-    if (setup.contains("election_rules")) {
-        const auto &party_votes = result.at("party_votes");
-        const auto &preference_votes = result.at("preference_votes");
-        if (!party_votes.is_array() || party_votes.size() != 5 ||
-            !preference_votes.is_array() || preference_votes.size() != 5)
-            throw std::runtime_error("invalid parliamentary tally format");
-        ParliamentTally tally{};
-        for (std::size_t party = 0; party < 5; ++party) {
-            if (!party_votes[party].is_number_unsigned() ||
-                !preference_votes[party].is_array() ||
-                preference_votes[party].size() != 150)
-                throw std::runtime_error("invalid party or candidate tally");
-            tally[party] = party_votes[party].get<std::uint64_t>();
-            for (std::size_t candidate = 0; candidate < 150; ++candidate) {
-                const auto &value = preference_votes[party][candidate];
-                if (!value.is_number_unsigned())
-                    throw std::runtime_error("invalid preference tally value");
-                tally[5 + party * 150 + candidate] =
-                    value.get<std::uint64_t>();
-            }
+    if (!result.at("winners").is_array() || result.at("winners").size() != 3)
+        throw std::runtime_error("invalid result format");
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto &value = result.at("winners").at(i);
+        if (!value.is_number_unsigned() && !value.is_number_integer())
+            throw std::runtime_error("invalid winner type");
+        if (value != 0 && value != 1)
+            throw std::runtime_error("invalid winner value");
+        expected["main.winners[" + std::to_string(i) + "]"] =
+            std::to_string(value.get<int>());
+    }
+    if (reveal_counts) {
+        if (!result.contains("counts") || !result.at("counts").is_array() ||
+            result.at("counts").size() != bdlop::choices)
+            throw std::runtime_error("missing public candidate counts");
+        std::uint64_t sum = 0;
+        for (std::size_t i = 0; i < bdlop::choices; ++i) {
+            const auto &entry = result.at("counts").at(i);
+            if (!entry.is_number_unsigned())
+                throw std::runtime_error("invalid public candidate count");
+            const auto value = entry.get<std::uint64_t>();
+            sum += value;
+            expected["main.counts[" + std::to_string(i) + "]"] =
+                std::to_string(value);
         }
-        summary = parliament_results(
-            tally, count, setup.at("election_rules"));
-        if (result.at("party_votes") != summary.at("party_votes") ||
-            result.at("preference_votes") !=
-                summary.at("preference_votes") ||
-            result.at("seat_allocation") != summary.at("seat_allocation") ||
-            result.at("elected_candidates") !=
-                summary.at("elected_candidates"))
-            throw std::runtime_error("parliamentary result is inconsistent");
-        const auto packed = pack_parliament(tally);
-        for (std::size_t index = 0; index < packed_values; ++index)
-            expected["main.tally[" + std::to_string(index) + "]"] =
-                std::to_string(packed[index]);
-    } else {
-        if (!result.at("winners").is_array() ||
-            result.at("winners").size() != 3)
-            throw std::runtime_error("invalid result format");
-        for (std::size_t i = 0; i < 3; ++i) {
-            const auto &value = result.at("winners").at(i);
-            if (!value.is_number_unsigned() && !value.is_number_integer())
-                throw std::runtime_error("invalid winner type");
-            if (value != 0 && value != 1)
-                throw std::runtime_error("invalid winner value");
-            expected["main.winners[" + std::to_string(i) + "]"] =
-                std::to_string(value.get<int>());
-        }
+        if (sum != count)
+            throw std::runtime_error("public counts do not match total votes");
+    } else if (result.contains("counts")) {
+        throw std::runtime_error("unexpected public counts in hidden mode");
     }
     verify("result", result.at("result"), expected);
     Json verification = {{"verified", true},
+                         {"tally_mode", expected_mode},
                          {"accepted_count", count},
                          {"excluded_count", excluded.size()},
+                         {"winners", result.at("winners")},
                          {"board_hash", result.at("board_hash")}};
-    if (setup.contains("election_rules"))
-        verification.update(summary);
-    else
-        verification["winners"] = result.at("winners");
+    if (reveal_counts)
+        verification["counts"] = result.at("counts");
     return verification;
 }
 Json Protocol::verify_receipt(const Json &receipt, const Json &result) {
