@@ -21,7 +21,7 @@ Testovacie HTTPS spojenie povoľuje iba TLS 1.3 s ML-KEM-768 pre výmenu
 kľúčov a ML-DSA-65 pre autentizáciu servera. Testovacie certifikáty
 vytvárajú tieto isté algoritmy. Klient odmieta TLS spojenie, ktoré by
 nevyjednalo obidve postkvantové skupiny. Táto vlastnosť bola overená
-vo WSL s OpenSSL 3.5.9. Aplikačné obálky používajú ML-KEM-768 a podpisy
+v Linuxe aj vo Windows s OpenSSL 4.1.1. Aplikačné obálky používajú ML-KEM-768 a podpisy
 hlasov ML-DSA-65.
 
 Tieto voľby pokrývajú použité hašovanie, šifrovanie a podpisy v testovacej

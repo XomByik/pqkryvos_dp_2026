@@ -18,6 +18,7 @@ PROOF_BLD := $(WORK)/native-proof-bld
 APP_BLD := $(WORK)/app-bld
 CIRCOM ?= $(shell command -v circom 2>/dev/null || echo $(HOME)/.cargo/bin/circom)
 PROOF_CXX ?= $(shell command -v g++-14 2>/dev/null || echo c++)
+OPENSSL_ROOT_DIR ?= $(HOME)/openssl-4.1
 
 .PHONY: all build demo clean
 all: build
@@ -52,6 +53,7 @@ build:
 	cmake --build "$(PROOF_BLD)" --target pqvote-proof -j"$(JOBS)"; \
 	cmake -S . -B "$(APP_BLD)" \
 	    -DCMAKE_BUILD_TYPE=Release \
+	    -DOPENSSL_ROOT_DIR="$(OPENSSL_ROOT_DIR)" \
 	    -DPQVOTE_PROOF_BIN="$(CURDIR)/$(PROOF_BLD)/main/pqvote-proof" \
 	    -DPQVOTE_CIRCOM_BIN="$(CIRCOM)"; \
 	cmake --build "$(APP_BLD)" --target pqkryvos -j"$(JOBS)"; \

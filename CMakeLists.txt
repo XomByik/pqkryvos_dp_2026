@@ -15,26 +15,30 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(MINGW AND OPENSSL_ROOT_DIR)
+if(OPENSSL_ROOT_DIR)
     find_path(OPENSSL_INCLUDE_DIR NAMES openssl/ssl.h
         PATHS "${OPENSSL_ROOT_DIR}/include"
         NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(OPENSSL_SSL_STATIC NAMES libssl.a
-        PATHS "${OPENSSL_ROOT_DIR}/lib"
+        PATHS "${OPENSSL_ROOT_DIR}/lib" "${OPENSSL_ROOT_DIR}/lib64"
         NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     find_library(OPENSSL_CRYPTO_STATIC NAMES libcrypto.a
-        PATHS "${OPENSSL_ROOT_DIR}/lib"
+        PATHS "${OPENSSL_ROOT_DIR}/lib" "${OPENSSL_ROOT_DIR}/lib64"
         NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     if(OPENSSL_SSL_STATIC AND OPENSSL_CRYPTO_STATIC)
         set(OPENSSL_SSL_LIBRARY "${OPENSSL_SSL_STATIC}")
         set(OPENSSL_CRYPTO_LIBRARY "${OPENSSL_CRYPTO_STATIC}")
     endif()
 endif()
-find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto SSL)
+find_package(OpenSSL 4.1 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 if(NOT WIN32)
-    find_library(OPENSSL_SSL_STATIC NAMES libssl.a)
-    find_library(OPENSSL_CRYPTO_STATIC NAMES libcrypto.a)
+    if(NOT OPENSSL_SSL_STATIC)
+        find_library(OPENSSL_SSL_STATIC NAMES libssl.a)
+    endif()
+    if(NOT OPENSSL_CRYPTO_STATIC)
+        find_library(OPENSSL_CRYPTO_STATIC NAMES libcrypto.a)
+    endif()
     find_library(ZLIB_STATIC NAMES libz.a z REQUIRED)
 endif()
 
@@ -158,25 +162,9 @@ if(WIN32)
         -static-libstdc++ -static-libgcc -Wl,-Bstatic -lwinpthread
         -Wl,-Bdynamic -s)
 else()
+    target_include_directories(pqkryvos PRIVATE "${OPENSSL_INCLUDE_DIR}")
     if(OPENSSL_SSL_STATIC AND OPENSSL_CRYPTO_STATIC)
-        FetchContent_Declare(jitterentropy
-            GIT_REPOSITORY https://github.com/smuellerDD/jitterentropy-library.git
-            GIT_TAG v3.6.0)
-        FetchContent_Populate(jitterentropy)
-        add_library(jitterentropy_static STATIC
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-base.c"
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-gcd.c"
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-health.c"
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-noise.c"
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-sha3.c"
-            "${jitterentropy_SOURCE_DIR}/src/jitterentropy-timer.c")
-        target_include_directories(jitterentropy_static PUBLIC
-            "${jitterentropy_SOURCE_DIR}")
-        target_compile_options(jitterentropy_static PRIVATE -O0 -fwrapv)
-        set(PQVOTE_SSL_LIBS
-            "${OPENSSL_SSL_STATIC}"
-            "${OPENSSL_CRYPTO_STATIC}"
-            jitterentropy_static)
+        set(PQVOTE_SSL_LIBS "${OPENSSL_SSL_STATIC}" "${OPENSSL_CRYPTO_STATIC}")
     else()
         set(PQVOTE_SSL_LIBS OpenSSL::SSL OpenSSL::Crypto)
     endif()
