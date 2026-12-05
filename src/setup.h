@@ -18,7 +18,9 @@
 
 #include "pqkryvos.h"
 
+#include <array>
 #include <cstddef>
+#include <string>
 
 namespace pqkryvos::setup {
 
@@ -33,10 +35,14 @@ namespace pqkryvos::setup {
  * @param directory - Novy, neexistujuci priecinok pre artefakty volieb.
  * @param eligible_count - Pocet opravnenych volicov (1 az 1000).
  * @param public_tally - true pre verejne pocty kandidatov, false pre skryte.
+ * @param candidates - Nazvy troch kandidatov ulozene v podpisanom manifeste.
  */
-void prepare_election(const Path &directory,
-                      std::size_t eligible_count,
-                      bool public_tally);
+void prepare_election(
+    const Path &directory,
+    std::size_t eligible_count,
+    bool public_tally,
+    const std::array<std::string, 3> &candidates = {
+        "Kandidat 0", "Kandidat 1", "Kandidat 2"});
 
 /**
  * Rozhranie prikazoveho riadka pre pripravu volieb (--setup).

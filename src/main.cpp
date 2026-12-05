@@ -2,13 +2,13 @@
  * Nazov projektu: Testovaci volebny system PQKryvos
  * ----------------------------------------------------------------------
  * Subor: src/main.cpp
- * Verzia: 0.4.0
+ * Verzia: 0.4.1
  * Datum: 05.12.2026
  * Autor: Kamil Berecky (autor projektu)
  *
  * Popis: Jednotny vstupny bod samostatnej aplikacie PQKryvos.
- * Spaja pripravu volieb, certifikaty TLS, server autority, nastenku,
- * klienta a interaktivne terminalove menu bez externych skriptov.
+ * Ponuka slovenske terminalove menu bez diakritiky rozdelene na
+ * volebny server, volebnu nastenku a klienta volica, aj CLI prepinace.
  * Vyuzite zdroje:
  * - PQKryvos: https://doi.org/10.56553/popets-2026-0164
  * Podrobnosti: docs/USAGE.md
@@ -20,11 +20,13 @@
 #include "server.h"
 #include "setup.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -38,25 +40,29 @@
 
 namespace {
 
-/** Vypise prehlad prepinacov prikazoveho riadka bez diakritiky. */
+/** Vypise prehlad prepinacov prikazoveho riadka po slovensky bez diakritiky. */
 void print_usage() {
     std::cout
-        << "PQKryvos Post-Quantum Voting System (standalone)\n\n"
-        << "Usage:\n"
-        << "  pqkryvos                     Interactive terminal menu\n"
+        << "Volebny system PQKryvos (samostatny spustitelny program)\n\n"
+        << "Pouzitie:\n"
+        << "  pqkryvos                     Interaktivne terminalove menu\n"
         << "  pqkryvos --demo [hidden|public] [c1,c2,c3]\n"
-        << "                               Run full local 3-node voting demo\n"
-        << "  pqkryvos --setup <dir> [voters] [hidden|public]\n"
         << "                               "
-           "Generate setup and compile circuits\n"
-        << "  pqkryvos --certs <dir>       Generate local ML-DSA-65 TLS certs\n"
-        << "  pqkryvos --node <artifacts> <secret-dir> <0|1|2> <port> "
+           "Kompletne lokalne demo (3 autority)\n"
+        << "  pqkryvos --setup <dir> [volici] [hidden|public]\n"
+        << "                               "
+           "Priprava volieb a kompilacia obvodov\n"
+        << "  pqkryvos --certs <dir>       "
+           "Vygenerovanie ML-DSA-65 TLS certifikatov\n"
+        << "  pqkryvos --node <artefakty> <kluce> <0|1|2> <port> "
            "<cert> <key>\n"
-        << "                               Start HTTPS authority/board node\n"
-        << "  pqkryvos --client <artifacts> <create|create-cast|cast|"
+        << "                               "
+           "Spustenie HTTPS autority alebo nastenky\n"
+        << "  pqkryvos --client <artefakty> <create|create-cast|cast|"
            "finish|verify> ...\n"
-        << "                               Run voter or verifier command\n"
-        << "  pqkryvos --help              Show this help\n";
+        << "                               "
+           "Operacie volica, uzavretie a overenie\n"
+        << "  pqkryvos --help              Zobrazenie tejto napovedy\n";
 }
 
 /** Nacita riadok zo standardneho vstupu s predvolenou hodnotou. */
@@ -72,7 +78,21 @@ std::string prompt_line(const std::string &label,
     return line;
 }
 
-/** Rozparsuje zoznam volieb (napr. 1,1,0) a overi rozsah 0..2. */
+/** Vypise zoznam kandidatov ulozenych v podpisanom manifeste volieb. */
+void print_candidates(const pqkryvos::Protocol &protocol) {
+    std::cout << "Kandidati volieb:\n";
+    for (std::size_t i = 0; i < 3; ++i) {
+        std::string name = "Kandidat " + std::to_string(i);
+        if (protocol.setup.contains("candidates") &&
+            protocol.setup.at("candidates").is_array() &&
+            i < protocol.setup.at("candidates").size()) {
+            name = protocol.setup.at("candidates").at(i).get<std::string>();
+        }
+        std::cout << "  " << i << ") " << name << '\n';
+    }
+}
+
+/** Rozparsuje zoznam troch volieb (napr. 1,1,0) a overi rozsah 0..2. */
 std::vector<std::size_t> parse_choices(const std::string &csv) {
     std::vector<std::size_t> out;
     std::stringstream stream(csv);
@@ -82,28 +102,118 @@ std::vector<std::size_t> parse_choices(const std::string &csv) {
             continue;
         const auto value = std::stoul(token);
         if (value > 2)
-            throw std::runtime_error("candidate index must be 0, 1, or 2");
+            throw std::runtime_error("index kandidata musi byt 0, 1 alebo 2");
         out.push_back(value);
     }
     if (out.size() != 3)
-        throw std::runtime_error("demo requires exactly 3 voter choices");
+        throw std::runtime_error("demo vyzaduje presne 3 volby");
     return out;
 }
 
 /**
- * Spusti kompletne lokalne testovacie volby v pamati s tromi HTTPS uzlami.
- *
- * Proces:
- * 1. Vytvori docasny pracovny priecinok v /dev/shm (alebo /tmp).
- * 2. Pripravi parametre, skompiluje obvody z RAM a vygeneruje TLS kluce.
- * 3. Spusti tri HTTPS autority (porty 8540..8542) v samostatnych vlaknach.
- * 4. Odovzda tri hlasy, uzavrie volby, overi vysledok a uctenku volica.
- * 5. Cisto zastavi servery a zmaze docasny pracovny priecinok.
- *
- * @param public_tally - true pre zobrazenie presnych poctov, false pre skrytie.
- * @param choices - Tri volby kandidatov (0, 1 alebo 2).
+ * Spusti vsetky tri HTTPS autority (vratane nastenky na 8540) v jednom procese.
+ * Uzol 0 hostuje verejnu nastenku, uzly 1 a 2 sluzia na scitanie a kontrolu.
  */
-int run_demo(bool public_tally, const std::vector<std::size_t> &choices) {
+void run_all_nodes_interactive(const std::filesystem::path &artifacts,
+                               const std::filesystem::path &tls_dir) {
+    std::atomic<bool> stop_nodes{false};
+    std::atomic<bool> ready[3] = {false, false, false};
+    std::vector<std::thread> threads;
+    std::exception_ptr node_error;
+    std::mutex error_lock;
+
+    for (std::size_t idx = 0; idx < 3; ++idx) {
+        const auto secrets =
+            artifacts / "private" / ("node_" + std::to_string(idx));
+        threads.emplace_back([&, idx, secrets]() {
+            try {
+                pqkryvos::server::run_node_server(
+                    artifacts,
+                    secrets,
+                    idx,
+                    8540 + static_cast<int>(idx),
+                    tls_dir / "server.pem",
+                    tls_dir / "server-key.pem",
+                    &stop_nodes,
+                    &ready[idx]);
+            } catch (...) {
+                std::lock_guard guard(error_lock);
+                if (!node_error)
+                    node_error = std::current_exception();
+                stop_nodes.store(true);
+            }
+        });
+    }
+
+    auto stop_all = [&]() {
+        stop_nodes.store(true);
+        for (auto &t : threads) {
+            if (t.joinable())
+                t.join();
+        }
+    };
+
+    try {
+        for (int wait = 0; wait < 200; ++wait) {
+            if (stop_nodes.load())
+                break;
+            if (ready[0].load() && ready[1].load() && ready[2].load())
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (node_error)
+            std::rethrow_exception(node_error);
+        if (!ready[0].load() || !ready[1].load() || !ready[2].load())
+            throw std::runtime_error(
+                "nepodarilo sa spustit HTTPS uzly na portoch 8540..8542");
+
+        std::cout
+            << "\n=== Volebny server a verejna nastenka bezia ===\n"
+            << "  Verejna nastenka (autorita 0): https://localhost:8540\n"
+            << "  Scitacia autorita 1:           https://localhost:8541\n"
+            << "  Scitacia autorita 2:           https://localhost:8542\n"
+            << "  Priecinok volieb:              " << artifacts.string()
+            << "\n\n"
+            << "V druhom terminali spustite klienta (moznost 3) a "
+               "odovzdajte hlasy.\n";
+
+        while (true) {
+            const auto cmd = prompt_line(
+                "Zadajte 'ukoncit' pre spocitanie hlasov, alebo 'zastavit'",
+                "ukoncit");
+            if (cmd == "zastavit")
+                break;
+            if (cmd == "ukoncit") {
+                pqkryvos::Protocol protocol(artifacts);
+                const auto result_path = artifacts / "result.json";
+                std::cout << "Uzavieram volby a generujem Ligero dokaz...\n";
+                (void)pqkryvos::client::finish_and_save(
+                    protocol,
+                    tls_dir / "ca.pem",
+                    artifacts / "private/authority.sk",
+                    result_path);
+                std::cout << "Overeny vysledok ulozeny do: "
+                          << result_path.string() << '\n';
+                break;
+            }
+        }
+    } catch (...) {
+        stop_all();
+        throw;
+    }
+    stop_all();
+}
+
+/**
+ * Spusti kompletne lokalne testovacie volby v pamati s tromi HTTPS uzlami.
+ * @param public_tally - true pre verejne pocty, false pre skryte pocty.
+ * @param choices - Tri volby kandidatov (0, 1 alebo 2).
+ * @param candidates - Nazvy troch kandidatov.
+ */
+int run_demo(bool public_tally,
+             const std::vector<std::size_t> &choices,
+             const std::array<std::string, 3> &candidates = {
+                 "Kandidat 0", "Kandidat 1", "Kandidat 2"}) {
     std::filesystem::path work;
 #ifndef _WIN32
     std::string pattern = std::filesystem::is_directory("/dev/shm")
@@ -129,10 +239,10 @@ int run_demo(bool public_tally, const std::vector<std::size_t> &choices) {
 
     const auto artifacts = work / "artifacts";
     const auto tls_dir = work / "tls";
-    std::cout << "\n=== PQKryvos Local Voting Demo ===\n"
-              << "Tally mode: " << (public_tally ? "public" : "hidden")
+    std::cout << "\n=== PQKryvos lokalne demo volieb ===\n"
+              << "Rezim vysledku: " << (public_tally ? "public" : "hidden")
               << "\n";
-    pqkryvos::setup::prepare_election(artifacts, 3, public_tally);
+    pqkryvos::setup::prepare_election(artifacts, 3, public_tally, candidates);
     crypto::generate_dev_certs(tls_dir.string());
 
     std::atomic<bool> stop_nodes{false};
@@ -196,8 +306,8 @@ int run_demo(bool public_tally, const std::vector<std::size_t> &choices) {
         const auto ca = tls_dir / "ca.pem";
         for (std::size_t idx = 0; idx < 3; ++idx) {
             const std::string voter = "voter-00" + std::to_string(idx + 1);
-            std::cout << "Casting ballot for " << voter << " -> candidate "
-                      << choices[idx] << "...\n";
+            std::cout << "Odovzdavam hlas pre " << voter << " -> "
+                      << candidates[choices[idx]] << "...\n";
             pqkryvos::client::create_and_cast(
                 protocol,
                 voter,
@@ -208,14 +318,14 @@ int run_demo(bool public_tally, const std::vector<std::size_t> &choices) {
                 work / (voter + "-receipt.json"));
         }
 
-        std::cout << "Closing election and generating Ligero tally proof...\n";
+        std::cout << "Uzavieram volby a generujem Ligero dokaz...\n";
         const auto result_path = work / "result.json";
         (void)pqkryvos::client::finish_and_save(
             protocol, ca, artifacts / "private/authority.sk", result_path);
         const auto verified = pqkryvos::client::verify_saved(
             protocol, result_path, work / "voter-001-receipt.json");
-        std::cout << "Verified result JSON: " << verified.dump() << '\n';
-        std::cout << "Demo passed cleanly (tally_mode="
+        std::cout << "Overeny JSON vysledok: " << verified.dump() << '\n';
+        std::cout << "Demo uspesne skoncilo (rezim="
                   << (public_tally ? "public" : "hidden") << ").\n";
     } catch (...) {
         stop_all();
@@ -225,106 +335,242 @@ int run_demo(bool public_tally, const std::vector<std::size_t> &choices) {
     return 0;
 }
 
-/** Spusti interaktivne terminalove menu pri spusteni bez argumentov. */
-int run_interactive_menu() {
-    std::cout << "=== PQKryvos Post-Quantum Voting System ===\n"
-              << "1) Run full local voting demo\n"
-              << "2) Prepare new election setup\n"
-              << "3) Generate local ML-DSA-65 TLS certificates\n"
-              << "4) Start authority/board HTTPS node\n"
-              << "5) Cast a vote (create-cast)\n"
-              << "6) Finish election and prove result\n"
-              << "7) Verify saved election result\n"
-              << "0) Exit\n";
-    const auto action = prompt_line("Select option", "1");
-    if (action == "0")
+/** Podmenu 1: Volebny server (priprava volieb, kandidati, autority). */
+int menu_server() {
+    std::cout
+        << "\n--- Volebny server ---\n"
+        << "1) Pripravit nove volby (kandidati, volici, rezim) a spustit\n"
+        << "2) Spustit scitaciu autoritu samostatne (uzol 1 alebo 2)\n"
+        << "3) Ukoncit bezace volby a spocitat hlasy (finish)\n"
+        << "4) Spustit kompletne lokalne demo v jednom terminali\n"
+        << "0) Spat\n";
+    const auto choice = prompt_line("Vyberte moznost", "1");
+    if (choice == "0")
         return 0;
-    if (action == "1") {
-        std::cout << "Select result tally mode:\n"
-                  << "  1) Hide candidate vote counts (hidden)\n"
-                  << "  2) Show exact candidate vote counts (public)\n";
-        const auto mode = prompt_line("Tally mode", "1");
+    if (choice == "1") {
+        const auto dir =
+            std::filesystem::absolute(prompt_line("Priecinok volieb",
+                                                  "volby-01"));
+        std::array<std::string, 3> candidates;
+        std::cout << "Zadajte nazvy troch kandidatov (bez diakritiky):\n";
+        candidates[0] = prompt_line("  Kandidat 0", "Kandidat A");
+        candidates[1] = prompt_line("  Kandidat 1", "Kandidat B");
+        candidates[2] = prompt_line("  Kandidat 2", "Kandidat C");
+        const auto voters =
+            std::stoul(prompt_line("Pocet opravnenych volicov", "3"));
+        std::cout << "Rezim vysledku:\n"
+                  << "  1) Skryt pocty hlasov (hidden)\n"
+                  << "  2) Zobrazit presne pocty hlasov (public)\n";
+        const auto mode = prompt_line("Vyberte rezim", "1");
+        const bool public_tally = (mode == "2" || mode == "public");
+        pqkryvos::setup::prepare_election(
+            dir, voters, public_tally, candidates);
+        const auto tls_dir = dir / "tls";
+        if (!std::filesystem::exists(tls_dir / "ca.pem")) {
+            crypto::generate_dev_certs(tls_dir.string());
+            std::cout << "Vygenerovane lokalne ML-DSA-65 TLS certifikaty v "
+                      << tls_dir.string() << '\n';
+        }
+        const auto start = prompt_line(
+            "Spustit teraz vsetky 3 autority a verejnu nastenku? (a/n)", "a");
+        if (start == "a" || start == "A" || start == "y" || start == "Y")
+            run_all_nodes_interactive(dir, tls_dir);
+        return 0;
+    }
+    if (choice == "2") {
+        const auto dir = std::filesystem::absolute(
+            prompt_line("Priecinok volieb", "volby-01"));
+        const auto idx =
+            std::stoul(prompt_line("Index scitacej autority (1 alebo 2)", "1"));
+        const auto port =
+            std::stoi(prompt_line("HTTPS port", std::to_string(8540 + idx)));
+        const auto secrets =
+            dir / "private" / ("node_" + std::to_string(idx));
+        const auto tls_dir = dir / "tls";
+        pqkryvos::server::run_node_server(dir,
+                                          secrets,
+                                          idx,
+                                          port,
+                                          tls_dir / "server.pem",
+                                          tls_dir / "server-key.pem");
+        return 0;
+    }
+    if (choice == "3") {
+        const auto dir = std::filesystem::absolute(
+            prompt_line("Priecinok volieb", "volby-01"));
+        const auto ca =
+            prompt_line("CA certifikat PEM", (dir / "tls/ca.pem").string());
+        const auto key = prompt_line(
+            "Tajny kluc volebnej autority",
+            (dir / "private/authority.sk").string());
+        const auto out = prompt_line("Vystupny subor vysledku",
+                                     (dir / "result.json").string());
+        pqkryvos::Protocol protocol(dir);
+        const auto verified =
+            pqkryvos::client::finish_and_save(protocol, ca, key, out);
+        std::cout << verified.dump() << '\n';
+        return 0;
+    }
+    if (choice == "4") {
+        std::array<std::string, 3> candidates;
+        std::cout << "Zadajte nazvy troch kandidatov (bez diakritiky):\n";
+        candidates[0] = prompt_line("  Kandidat 0", "Kandidat A");
+        candidates[1] = prompt_line("  Kandidat 1", "Kandidat B");
+        candidates[2] = prompt_line("  Kandidat 2", "Kandidat C");
+        std::cout << "Rezim vysledku:\n"
+                  << "  1) Skryt pocty hlasov (hidden)\n"
+                  << "  2) Zobrazit presne pocty hlasov (public)\n";
+        const auto mode = prompt_line("Vyberte rezim", "1");
         const bool public_tally = (mode == "2" || mode == "public");
         std::vector<std::size_t> choices = {1, 1, 0};
-        std::cout << "Enter candidate choices (0, 1, or 2) for 3 voters:\n";
+        std::cout << "Zadajte volby pre 3 volicov (0=" << candidates[0]
+                  << ", 1=" << candidates[1] << ", 2=" << candidates[2]
+                  << "):\n";
         for (std::size_t i = 0; i < 3; ++i) {
             const auto pick = prompt_line(
                 "  voter-00" + std::to_string(i + 1),
                 std::to_string(choices[i]));
             choices[i] = std::stoul(pick);
             if (choices[i] > 2)
-                throw std::runtime_error("candidate index must be 0, 1, or 2");
+                throw std::runtime_error(
+                    "index kandidata musi byt 0, 1 alebo 2");
         }
-        return run_demo(public_tally, choices);
+        return run_demo(public_tally, choices, candidates);
     }
-    if (action == "2") {
-        const auto dir = prompt_line("New artifact directory", "election-01");
-        const auto voters = std::stoul(prompt_line("Eligible voters", "3"));
-        const auto mode =
-            prompt_line("Tally mode (hidden/public)", "hidden");
-        pqkryvos::setup::prepare_election(dir, voters, mode == "public");
+    throw std::runtime_error("neznama volba v menu servera: " + choice);
+}
+
+/** Podmenu 2: Volebna nastenka (spustenie uzla 0 alebo kontrola stavu). */
+int menu_board() {
+    std::cout
+        << "\n--- Volebna nastenka ---\n"
+        << "1) Spustit verejnu nastenku (autorita 0 na porte 8540)\n"
+        << "2) Zobrazit aktualny overeny stav verejnej nastenky\n"
+        << "0) Spat\n";
+    const auto choice = prompt_line("Vyberte moznost", "1");
+    if (choice == "0")
+        return 0;
+    const auto dir = std::filesystem::absolute(
+        prompt_line("Priecinok volieb", "volby-01"));
+    const auto tls_dir = dir / "tls";
+    if (choice == "1") {
+        if (!std::filesystem::exists(tls_dir / "server.pem"))
+            crypto::generate_dev_certs(tls_dir.string());
+        std::cout << "Spustam verejnu nastenku na https://localhost:8540\n";
+        pqkryvos::server::run_node_server(dir,
+                                          dir / "private/node_0",
+                                          0,
+                                          8540,
+                                          tls_dir / "server.pem",
+                                          tls_dir / "server-key.pem");
         return 0;
     }
-    if (action == "3") {
-        const auto dir = prompt_line("Certificate directory", "certs");
-        crypto::generate_dev_certs(dir);
-        std::cout << "Created local ML-DSA-65 CA and server certs in " << dir
+    if (choice == "2") {
+        pqkryvos::Protocol protocol(dir);
+        const auto ca =
+            prompt_line("CA certifikat PEM", (tls_dir / "ca.pem").string());
+        const auto url =
+            protocol.setup.at("nodes").at(0).at("url").get<std::string>();
+        const auto signed_board =
+            pqkryvos::client::request(url, ca, "/v2/board");
+        const auto board = pqkryvos::verify_object(
+            signed_board, protocol.node_key(0, "sign_pk"), "board");
+        std::cout << "\n=== Stav verejnej nastenky (podpis overeny) ===\n"
+                  << "Faza volieb:      "
+                  << board.at("phase").get<std::string>() << '\n'
+                  << "Prijate hlasy:    " << board.at("ballots").size() << '\n'
+                  << "Podane namietky:  " << board.at("complaints").size()
+                  << '\n';
+        for (std::size_t i = 0; i < board.at("ballots").size(); ++i) {
+            std::cout << "  [" << i << "] volic: "
+                      << board.at("ballots")[i]
+                             .at("payload")
+                             .at("voter")
+                             .get<std::string>()
+                      << '\n';
+        }
+        return 0;
+    }
+    throw std::runtime_error("neznama volba v menu nastenky: " + choice);
+}
+
+/** Podmenu 3: Klient / volic (vyber kandidata, hlasovanie, overenie). */
+int menu_client() {
+    std::cout << "\n--- Klient / volic ---\n"
+              << "1) Odovzdat hlas (vyber kandidata a odoslanie na nastenku)\n"
+              << "2) Overit konecny vysledok a potvrdenie volica\n"
+              << "0) Spat\n";
+    const auto choice = prompt_line("Vyberte moznost", "1");
+    if (choice == "0")
+        return 0;
+    const auto dir = std::filesystem::absolute(
+        prompt_line("Priecinok volieb", "volby-01"));
+    pqkryvos::Protocol protocol(dir);
+    if (choice == "1") {
+        std::cout << "Opravneni volici:";
+        for (const auto &[id, _] : protocol.setup.at("voters").items())
+            std::cout << ' ' << id;
+        std::cout << '\n';
+        const auto voter = prompt_line("Identifikator volica", "voter-001");
+        const auto key = prompt_line(
+            "Tajny kluc volica",
+            (dir / "private/voters" / (voter + ".sk")).string());
+        print_candidates(protocol);
+        const auto pick =
+            std::stoul(prompt_line("Vyberte cislo kandidata (0/1/2)", "0"));
+        if (pick > 2)
+            throw std::runtime_error("index kandidata musi byt 0, 1 alebo 2");
+        const auto data_dir = dir / "data";
+        std::filesystem::create_directories(data_dir);
+        const auto ballot = data_dir / (voter + "-ballot.json");
+        const auto receipt = data_dir / (voter + "-receipt.json");
+        const auto ca =
+            prompt_line("CA certifikat PEM", (dir / "tls/ca.pem").string());
+        std::cout << "Vytvaram hlas a Ligero dokaz platnosti...\n";
+        pqkryvos::client::create_and_cast(
+            protocol, voter, key, pick, ballot, ca, receipt);
+        std::cout << "Hlas bol uspesne zaregistrovany na verejnej nastenke.\n"
+                  << "Potvrdenie volica ulozene do: " << receipt.string()
                   << '\n';
         return 0;
     }
-    if (action == "4") {
-        const auto artifacts = prompt_line("Artifacts directory");
-        const auto secrets = prompt_line("Node secret directory");
-        const auto idx = std::stoul(prompt_line("Node index (0, 1, 2)", "0"));
-        const auto port =
-            std::stoi(prompt_line("HTTPS port", std::to_string(8540 + idx)));
-        const auto cert = prompt_line("Server certificate PEM",
-                                      "certs/server.pem");
-        const auto key =
-            prompt_line("Server key PEM", "certs/server-key.pem");
-        pqkryvos::server::run_node_server(
-            artifacts, secrets, idx, port, cert, key);
-        return 0;
-    }
-    if (action == "5") {
-        const auto artifacts = prompt_line("Artifacts directory");
-        const auto voter = prompt_line("Voter ID", "voter-001");
-        const auto key = prompt_line("Voter secret key");
-        const auto choice = std::stoul(prompt_line("Candidate (0/1/2)", "1"));
-        const auto ballot = prompt_line("Ballot output file", "ballot.json");
-        const auto ca = prompt_line("CA certificate PEM", "certs/ca.pem");
-        const auto receipt =
-            prompt_line("Receipt output file", "receipt.json");
-        pqkryvos::Protocol protocol(artifacts);
-        pqkryvos::client::create_and_cast(
-            protocol, voter, key, choice, ballot, ca, receipt);
-        std::cout << "Ballot registered on the signed bulletin board.\n";
-        return 0;
-    }
-    if (action == "6") {
-        const auto artifacts = prompt_line("Artifacts directory");
-        const auto ca = prompt_line("CA certificate PEM", "certs/ca.pem");
-        const auto key = prompt_line("Authority secret key");
-        const auto out = prompt_line("Result output file", "result.json");
-        pqkryvos::Protocol protocol(artifacts);
-        const auto verified =
-            pqkryvos::client::finish_and_save(protocol, ca, key, out);
-        std::cout << verified.dump() << '\n';
-        return 0;
-    }
-    if (action == "7") {
-        const auto artifacts = prompt_line("Artifacts directory");
-        const auto res = prompt_line("Result file", "result.json");
-        const auto rec = prompt_line("Receipt file (optional)");
-        pqkryvos::Protocol protocol(artifacts);
+    if (choice == "2") {
+        const auto res = prompt_line("Subor s vysledkom",
+                                     (dir / "result.json").string());
+        const auto rec =
+            prompt_line("Potvrdenie volica (volitelne, Enter preskoci)");
         const auto verified = pqkryvos::client::verify_saved(
             protocol,
             res,
             rec.empty() ? std::nullopt : std::optional<pqkryvos::Path>(rec));
-        std::cout << verified.dump() << '\n';
+        std::cout << "Overeny JSON vysledok: " << verified.dump() << '\n';
         return 0;
     }
-    throw std::runtime_error("unknown menu option: " + action);
+    throw std::runtime_error("neznama volba v klientskom menu: " + choice);
+}
+
+/** Hlavne 3-moznostne slovenske menu pri spusteni bez argumentov. */
+int run_interactive_menu() {
+    while (true) {
+        std::cout
+            << "\n=== Volebny system PQKryvos ===\n"
+            << "1) Volebny server (priprava volieb, kandidati, autority)\n"
+            << "2) Volebna nastenka (spustenie alebo stav nastenky)\n"
+            << "3) Klient / volic (vyber kandidata, hlasovanie, overenie)\n"
+            << "0) Koniec\n";
+        const auto action = prompt_line("Vyberte moznost", "1");
+        if (action == "0")
+            return 0;
+        if (action == "1") {
+            menu_server();
+        } else if (action == "2") {
+            menu_board();
+        } else if (action == "3") {
+            menu_client();
+        } else {
+            std::cerr << "Neznama moznost: " << action << '\n';
+        }
+    }
 }
 
 } // namespace
@@ -356,7 +602,7 @@ int main(int argc, char **argv) {
                     public_tally = true;
                 else if (tally != "hidden")
                     throw std::runtime_error(
-                        "demo tally mode must be hidden or public");
+                        "rezim dema musi byt hidden alebo public");
             }
             if (argc >= 4)
                 choices = parse_choices(argv[3]);
@@ -370,19 +616,19 @@ int main(int argc, char **argv) {
             return pqkryvos::client::run_cli(argc - 1, argv + 1);
         if (mode == "--certs") {
             if (argc != 3) {
-                std::cerr << "usage: pqkryvos --certs <output-dir>\n";
+                std::cerr << "pouzitie: pqkryvos --certs <priecinok>\n";
                 return 2;
             }
             crypto::generate_dev_certs(argv[2]);
-            std::cout << "Created local ML-DSA-65 CA and server certs in "
-                      << argv[2] << '\n';
+            std::cout << "Vygenerovane ML-DSA-65 TLS certifikaty v " << argv[2]
+                      << '\n';
             return 0;
         }
-        std::cerr << "unknown option: " << mode << "\n\n";
+        std::cerr << "neznamy prepinac: " << mode << "\n\n";
         print_usage();
         return 2;
     } catch (const std::exception &error) {
-        std::cerr << "error: " << error.what() << '\n';
+        std::cerr << "chyba: " << error.what() << '\n';
         return 1;
     }
 }

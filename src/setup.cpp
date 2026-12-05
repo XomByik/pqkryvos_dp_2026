@@ -163,7 +163,8 @@ void write_decryption_circuit(std::string_view public_key,
 void write_roles(const std::filesystem::path &directory,
                  const std::filesystem::path &circuits_dir,
                  std::size_t voter_count,
-                 bool public_tally) {
+                 bool public_tally,
+                 const std::array<std::string, 3> &candidates) {
     if (voter_count < 1 || voter_count > 1000)
         throw std::runtime_error("eligible voter count must be 1..1000");
     auto authority = crypto::generate_mldsa65();
@@ -173,6 +174,8 @@ void write_roles(const std::filesystem::path &directory,
     json draft = {{"version", "PQKRYVOS-2"},
                   {"election", vote::random_id()},
                   {"tally_mode", public_tally ? "public" : "hidden"},
+                  {"candidates",
+                   json::array({candidates[0], candidates[1], candidates[2]})},
                   {"authority_pk", vote::hex(authority.public_key)},
                   {"nodes", json::array()},
                   {"voters", json::object()}};
@@ -375,7 +378,8 @@ namespace pqkryvos::setup {
 
 void prepare_election(const Path &directory,
                       std::size_t eligible_count,
-                      bool public_tally) {
+                      bool public_tally,
+                      const std::array<std::string, 3> &candidates) {
     const auto abs_dir = std::filesystem::absolute(directory);
     if (std::filesystem::exists(abs_dir))
         throw std::runtime_error("parameter directory already exists");
@@ -384,17 +388,19 @@ void prepare_election(const Path &directory,
     const auto key = bdlop::generate_key();
     write_parameters(key, abs_dir);
     write_circuits(key, abs_dir, workspace.circuits_dir(), public_tally);
-    write_roles(
-        abs_dir, workspace.circuits_dir(), eligible_count, public_tally);
+    write_roles(abs_dir,
+                workspace.circuits_dir(),
+                eligible_count,
+                public_tally,
+                candidates);
     const auto circom = pqkryvos::bundle::circom_program_path();
     for (const auto *name : {"ballot", "result", "dec_0", "dec_1", "dec_2"}) {
-        std::cout << "Compiling circuit " << name << "...\n";
+        std::cout << "Kompilujem obvod " << name << "...\n";
         compile_circuit(circom, workspace.library_dir(), abs_dir, name);
     }
     finalize(abs_dir);
-    std::cout << "Election setup ready in " << abs_dir.string()
-              << " (tally_mode=" << (public_tally ? "public" : "hidden")
-              << ").\n";
+    std::cout << "Volby su pripravene v " << abs_dir.string()
+              << " (rezim=" << (public_tally ? "public" : "hidden") << ").\n";
 }
 
 int run_cli(int argc, char **argv) {

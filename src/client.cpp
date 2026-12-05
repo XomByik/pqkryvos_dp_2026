@@ -24,34 +24,49 @@
 namespace {
 using namespace pqkryvos;
 
-/** Vypis prehladneho vysledku volieb do terminalu bez diakritiky. */
-void print_result_summary(const Json &verification) {
+/** Vrati nazov kandidata z manifestu alebo predvoleny nazov. */
+std::string candidate_label(const Protocol &protocol, std::size_t index) {
+    if (protocol.setup.contains("candidates") &&
+        protocol.setup.at("candidates").is_array() &&
+        index < protocol.setup.at("candidates").size()) {
+        return protocol.setup.at("candidates").at(index).get<std::string>();
+    }
+    return "Kandidat " + std::to_string(index);
+}
+
+/** Vypis prehladneho vysledku volieb po slovensky bez diakritiky. */
+void print_result_summary(const Protocol &protocol,
+                          const Json &verification) {
     const auto mode =
         verification.value("tally_mode", std::string("hidden"));
-    std::cerr << "\n=== Election Result Summary ===\n"
-              << "Tally mode: " << mode << '\n'
-              << "Accepted votes: " << verification.at("accepted_count") << '\n'
-              << "Excluded votes: " << verification.at("excluded_count")
+    std::cerr << "\n=== Vysledok volieb ===\n"
+              << "Rezim vysledku: "
+              << (mode == "public" ? "verejne pocty (public)"
+                                   : "skryte pocty (hidden)")
+              << '\n'
+              << "Prijate hlasy:  " << verification.at("accepted_count") << '\n'
+              << "Vyradene hlasy: " << verification.at("excluded_count")
               << '\n';
     if (mode == "public" && verification.contains("counts")) {
         const auto &counts = verification.at("counts");
         for (std::size_t i = 0; i < counts.size(); ++i)
-            std::cerr << "  Candidate " << i << ": " << counts.at(i) << '\n';
+            std::cerr << "  " << i << ") " << candidate_label(protocol, i)
+                      << ": " << counts.at(i) << '\n';
     } else {
-        std::cerr << "  Candidate counts: hidden (tally-hiding)\n";
+        std::cerr << "  Pocty kandidatov: skryte (tally-hiding)\n";
     }
     const auto &winners = verification.at("winners");
-    std::cerr << "Winner(s):";
+    std::cerr << "Vitaz(i):";
     bool any = false;
     for (std::size_t i = 0; i < winners.size(); ++i) {
         if (winners.at(i) == 1) {
-            std::cerr << (any ? ", " : " ") << "Candidate " << i;
+            std::cerr << (any ? ", " : " ") << candidate_label(protocol, i);
             any = true;
         }
     }
     if (!any)
-        std::cerr << " none";
-    std::cerr << "\n===============================\n";
+        std::cerr << " ziaden";
+    std::cerr << "\n=======================\n";
 }
 
 } // namespace
@@ -260,7 +275,7 @@ Json finish_and_save(Protocol &protocol,
     crypto::clear_secret(secret);
     const auto verification = protocol.verify_result(result);
     write_json(std::filesystem::absolute(result_out), result);
-    print_result_summary(verification);
+    print_result_summary(protocol, verification);
     return verification;
 }
 
@@ -272,7 +287,7 @@ Json verify_saved(Protocol &protocol,
     if (receipt_path)
         verification["receipt"] =
             protocol.verify_receipt(read_json(*receipt_path), result);
-    print_result_summary(verification);
+    print_result_summary(protocol, verification);
     return verification;
 }
 
