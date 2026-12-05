@@ -1,30 +1,19 @@
 # Nazov projektu: Testovaci volebny system PQKryvos
 # ----------------------------------------------------------------------
 # Subor: Makefile
-# Verzia: 0.2.0
-# Datum: 02.12.2026
-# Autor: Kamil Berecky (autor projektu); Codex (implementacne upravy)
-# Popis: Zostavenie a testy volebneho systemu v Linuxe a vo Windows.
+# Verzia: 0.3.0
+# Datum: 05.12.2026
+# Autor: Kamil Berecky (autor projektu)
+# Popis: Zostavenie, testy a terminalove demo volebneho systemu.
 # Vyuzite zdroje: https://www.gnu.org/software/make/manual/
-# https://cmake.org/cmake/help/latest/manual/cmake.1.html
-# Podrobnosti: deps/project/docs/INSTALLATION.md
+# Podrobnosti: docs/USAGE.md
 
 JOBS ?= 2
-SCRIPTS := deps/project/scripts
-
-.PHONY: all build test clean
-all: build
-
-ifeq ($(OS),Windows_NT)
-# Windows zostavuje nativne pomocou MinGW a vcpkg.
-POWERSHELL := powershell.exe -NoProfile -ExecutionPolicy Bypass
-
-build test clean:
-	$(POWERSHELL) -File "$(CURDIR)/$(SCRIPTS)/make.ps1" -Action $@ -Jobs $(JOBS)
-else
 BUILD := build
+SCRIPTS := scripts
 
-.PHONY: demo
+.PHONY: all build test clean demo
+all: build
 
 build:
 	cmake -S . -B $(BUILD) -U 'OPENSSL_*' -DCMAKE_BUILD_TYPE=Release
@@ -44,4 +33,3 @@ clean:
 
 demo: test
 	bash $(SCRIPTS)/run_demo.sh
-endif

@@ -16,10 +16,7 @@ Ide o konkrétnu inštanciu protokolu z
 [článku PQKryvos](https://doi.org/10.56553/popets-2026-0164), nie o certifikovaný
 systém na organizovanie skutočných volieb. Pôvodnú implementáciu Ligero sme prevzali z [repozitára autorov](https://github.com/HicolasNuber/pqkryvos), pričom klient, servery, záväzky a integračné obvody sú súčasťou tohto projektu.
 
-[Inštalácia](deps/project/docs/INSTALLATION.md) · [Prevádzka](deps/project/docs/USAGE.md) ·
-[Protokol a dôkazové väzby](deps/project/docs/PQKRYVOS.md) ·
-[Implementácia](deps/project/docs/IMPLEMENTATION.md) · [Testovanie](deps/project/docs/TESTING.md) ·
-[Merania](deps/project/docs/PERFORMANCE.md) · [Terminológia](deps/project/docs/GLOSSARY.md)
+[Prevádzka](docs/USAGE.md) · [Protokol a dôkazové väzby](docs/PQKRYVOS.md)
 
 
 ## Účastníci a architektúra
@@ -39,10 +36,10 @@ Spoločný generátor a jeden počítač slúžia na reprodukovateľný experime
 Nasledujúca schéma znázorňuje prenos verejných záznamov a súkromných
 agregátov. Podiely hlasu sa na nástenke nachádzajú iba v zašifrovanej forme.
 
-![Architektúra a tok údajov protokolu PQKryvos](deps/project/docs/architecture.svg)
+![Architektúra a tok údajov protokolu PQKryvos](docs/architecture.svg)
 
 Podrobné rovnice záväzkov a väzby medzi dôkazmi sú vysvetlené v
-[kapitole o protokole](deps/project/docs/PQKRYVOS.md).
+[kapitole o protokole](docs/PQKRYVOS.md).
 
 ## Reprezentácia hlasu
 
@@ -140,38 +137,38 @@ ML-KEM-768 a podpisom servera ML-DSA-65 a klient overuje certifikát aj
 názov servera. Dlhodobú ochranu podielov a agregátov zabezpečujú aj
 aplikačné obálky ML-KEM, nezávisle od TLS. Konkrétne bezpečnostné
 predpoklady a zistený rozdiel v nastavení dĺžky hashov Ligero opisujeme
-v [hraniciach protokolu](deps/project/docs/PQKRYVOS.md).
+v [hraniciach protokolu](docs/PQKRYVOS.md).
 
 ## Štruktúra zdrojov
 
-V koreňovom priečinku je dvojica zdrojových súborov pre každú časť
-systému. Klient používa `client.cpp` a `client.h`, server `server.cpp` a
-`server.h` a nástenka `board.cpp` a `board.h`. Spoločná implementácia
-protokolu, obvody Circom, pomocné nástroje a testy sú v `deps/project/`.
-Zdrojové kódy knižníc sú v `deps/pqkryvos/` a `deps/headers/`.
+Projekt je rozdelený do prehľadných vrcholových priečinkov:
+
+- `src/` — celé C++20 jadro a programy (`crypto.{h,cpp}`, `bdlop.{h,cpp}`, `mlkem_relation.{h,cpp}`, `pqkryvos.{h,cpp}`, `setup.cpp`, `server.cpp`, `client.cpp`)
+- `circuits/` — obvody Circom (`pqkryvos.circom`, `mlkem_decryption.circom`, `field_transform.circom`)
+- `proof/` — natívny Ligero program nad poľom Goldilocks (`proof_tool.cpp`, `native_assignment.{h,cpp}`, `fast_goldilocks.{hpp,cpp}`, `native_proof.cmake`)
+- `scripts/` — pomocné skripty zostavenia, certifikátov, demo behu a end-to-end testu
+- `tests/` — jednotkové a protokolové testy
+- `docs/` — dokumentácia (`USAGE.md`, `PQKRYVOS.md`, `architecture.svg`)
+- `deps/` — tretie strany (`deps/pqkryvos/`, `deps/headers/`)
 
 ## Zostavenie a prvé spustenie
 
-Po príprave závislostí podľa [inštalácie](deps/project/docs/INSTALLATION.md) zostavíme
-aplikáciu a natívny dôkazový program:
+Aplikáciu a natívny dôkazový program zostavíme a otestujeme príkazom:
 
 ```bash
 make test
 
 ./build/vote-setup build/pqkryvos-artifacts 3 hidden
-bash deps/project/scripts/build_protocol.sh build/pqkryvos-artifacts
+bash scripts/build_protocol.sh build/pqkryvos-artifacts
 ./build/vote-setup finalize build/pqkryvos-artifacts
 ```
 
 Nový setup nesmie prepísať existujúce voľby. Po podpísaní manifestu už
 nemeníme obvody ani dôkazový program. Nové parametre alebo nová binárka
 vyžadujú nový setup. Kompletný postup spustenia troch serverov,
-odovzdania hlasu a overenia výsledku je v [prevádzkovom návode](deps/project/docs/USAGE.md).
+odovzdania hlasu a overenia výsledku je v [prevádzkovom návode](docs/USAGE.md).
 Docker, Python ani Node.js sa na tento tok nepoužívajú.
 
-V Linuxe aj vo Windows zostavíme príkazové nástroje cez spoločný
-`Makefile`. Spustíme `make` a potom `make test`. Ak máme vo Windows
-GNU Make pod názvom `mingw32-make`, použijeme tento názov príkazu.
 V Linuxe a WSL spustíme interaktívnu terminálovú ukážku (výber režimu
 `hidden` alebo `public` a voľby kandidátov bez diakritiky) príkazom
 `make demo`, prípadne neinteraktívne cez `TALLY_MODE=public make demo`.
@@ -191,7 +188,5 @@ zmena odovzdaného hlasu ani sčítanie pri chýbajúcej autorite.
 
 Obvody povoľujú najviac 1000 hlasov. Lokálne demo má navyše bajtové limity
 na nástenku a sieťové záznamy, preto limit počtu nie je tvrdením o
-otestovanej kapacite 1000 voličov. Rozsah skúšok a aktuálne namerané
-náklady sú uvedené v [testovaní](deps/project/docs/TESTING.md) a [meraniach](deps/project/docs/PERFORMANCE.md).
-Funkčné skúšky nenahrádzajú nezávislý kryptografický audit ani bezpečnostný
-dôkaz tejto konkrétnej implementácie.
+otestovanej kapacite 1000 voličov. Funkčné skúšky nenahrádzajú nezávislý
+kryptografický audit ani bezpečnostný dôkaz tejto konkrétnej implementácie.

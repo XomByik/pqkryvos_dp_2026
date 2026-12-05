@@ -9,7 +9,7 @@
 # Popis: C++20 jadro, tri HTTPS autority, klient, setup a testy protokolu.
 # Vyuzite zdroje:
 # - CMake: https://cmake.org/cmake/help/latest/
-# Podrobnosti: deps/project/docs/INSTALLATION.md
+# Podrobnosti: docs/USAGE.md
 
 cmake_minimum_required(VERSION 3.20)
 project(pqkryvos_voting_system VERSION 0.2.0 LANGUAGES CXX)
@@ -70,17 +70,15 @@ else()
 endif()
 
 add_library(vote_core
-    deps/project/src/crypto.cpp
-    deps/project/src/vote_types.cpp
-    deps/project/src/bdlop.cpp
-    deps/project/src/mlkem_relation.cpp
-    deps/project/src/field_transform.cpp
-    deps/project/src/pqkryvos.cpp)
+    src/crypto.cpp
+    src/bdlop.cpp
+    src/mlkem_relation.cpp
+    src/pqkryvos.cpp)
 target_include_directories(vote_core
-    PUBLIC deps/project/include deps/headers
+    PUBLIC src deps/headers
     PRIVATE ${PQVOTE_OQS_INCLUDE})
 target_link_libraries(vote_core PUBLIC
-    OpenSSL::Crypto ${PQVOTE_OQS_TARGET} Threads::Threads
+    OpenSSL::Crypto OpenSSL::SSL ${PQVOTE_OQS_TARGET} Threads::Threads
     PRIVATE libzstd_static)
 if(WIN32)
     target_link_libraries(vote_core PUBLIC ws2_32 crypt32)
@@ -94,9 +92,8 @@ else()
     target_compile_options(vote_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_executable(vote-client client.cpp deps/project/src/transport.cpp)
-add_executable(vote-node
-    server.cpp board.cpp deps/project/src/transport.cpp)
+add_executable(vote-client src/client.cpp)
+add_executable(vote-node src/server.cpp)
 foreach(role node client)
     target_link_libraries(vote-${role} PRIVATE
         vote_core OpenSSL::SSL libzstd_static)
@@ -110,7 +107,7 @@ foreach(role node client)
     endif()
 endforeach()
 
-add_executable(vote-setup deps/project/proof/protocol_setup.cpp)
+add_executable(vote-setup src/setup.cpp)
 target_link_libraries(vote-setup PRIVATE vote_core)
 target_compile_definitions(vote-setup PRIVATE
     PQVOTE_PROJECT_ROOT="${CMAKE_SOURCE_DIR}"
@@ -123,25 +120,23 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(vote-tests deps/project/tests/vote_tests.cpp)
+    add_executable(vote-tests tests/vote_tests.cpp)
     target_link_libraries(vote-tests PRIVATE vote_core)
     add_test(NAME vote-crypto COMMAND vote-tests)
-    add_executable(bdlop-tests deps/project/tests/bdlop_tests.cpp)
+    add_executable(bdlop-tests tests/bdlop_tests.cpp)
     target_link_libraries(bdlop-tests PRIVATE vote_core)
     add_test(NAME vote-bdlop-commitments COMMAND bdlop-tests)
     add_executable(bdlop-portable-tests
-        deps/project/tests/bdlop_tests.cpp deps/project/src/bdlop.cpp)
-    target_include_directories(bdlop-portable-tests PRIVATE
-        deps/project/include)
+        tests/bdlop_tests.cpp src/bdlop.cpp)
+    target_include_directories(bdlop-portable-tests PRIVATE src)
     target_link_libraries(bdlop-portable-tests PRIVATE OpenSSL::Crypto)
     target_compile_definitions(
         bdlop-portable-tests PRIVATE PQVOTE_FORCE_PORTABLE_ARITHMETIC)
     add_test(NAME vote-bdlop-portable COMMAND bdlop-portable-tests)
-    add_executable(mlkem-relation-tests
-        deps/project/tests/mlkem_relation_tests.cpp)
+    add_executable(mlkem-relation-tests tests/mlkem_relation_tests.cpp)
     target_link_libraries(mlkem-relation-tests PRIVATE vote_core)
     add_test(NAME vote-mlkem-decryption COMMAND mlkem-relation-tests)
-    add_executable(protocol-tests deps/project/tests/protocol_tests.cpp)
+    add_executable(protocol-tests tests/protocol_tests.cpp)
     target_link_libraries(protocol-tests PRIVATE vote_core)
     if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.22")
         get_filename_component(
