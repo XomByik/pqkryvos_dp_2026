@@ -145,6 +145,7 @@ target_compile_definitions(pqkryvos PRIVATE
     CPPHTTPLIB_ZSTD_SUPPORT)
 
 if(WIN32)
+    target_sources(pqkryvos PRIVATE libs/proof/utf8.rc)
     target_include_directories(pqkryvos PRIVATE "${OPENSSL_INCLUDE_DIR}")
     if(OPENSSL_SSL_STATIC AND OPENSSL_CRYPTO_STATIC)
         set(PQVOTE_SSL_LIBS "${OPENSSL_SSL_STATIC}" "${OPENSSL_CRYPTO_STATIC}")
