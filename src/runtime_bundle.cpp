@@ -25,7 +25,12 @@
 #include <string>
 #include <string_view>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -35,6 +40,7 @@
 namespace pqkryvos::bundle {
 namespace {
 
+#ifndef _WIN32
 /**
  * Vyhlada vnoreny zaznam podla presneho relativneho nazvu.
  * @param name - Hladany nazov v poli kEmbeddedAssets.
@@ -48,6 +54,7 @@ const EmbeddedAsset &find_asset(std::string_view name) {
     throw std::runtime_error("missing embedded runtime asset: " +
                              std::string(name));
 }
+#endif
 
 /**
  * Dekomprimuje vnoreny zaznam zstd do vlastneho retazca bajtov v RAM.
@@ -105,9 +112,46 @@ std::filesystem::path materialize_memfd(std::string_view asset_name,
 }
 #endif
 
+#ifdef _WIN32
 /**
- * Vytvori bezpecny docasny priecinok v /dev/shm (RAM disk) alebo v /tmp.
- * @return Cesta k novemu prazdnemu priecinku s pravami 0700.
+ * Rozbali vsetky vnorene binarky a DLL do docasneho priecinka %TEMP%.
+ * Pri ukonceni procesu sa priecinok automaticky zmaze.
+ */
+const std::filesystem::path &windows_bin_dir() {
+    struct BinHolder {
+        std::filesystem::path dir;
+        BinHolder() {
+            const auto pid = static_cast<unsigned long>(GetCurrentProcessId());
+            dir = std::filesystem::temp_directory_path() /
+                  ("pqkryvos-rt-" + std::to_string(pid));
+            std::filesystem::create_directories(dir);
+            for (std::size_t i = 0; i < kEmbeddedAssetCount; ++i) {
+                const std::string_view name = kEmbeddedAssets[i].name;
+                if (name.rfind("bin/", 0) != 0)
+                    continue;
+                const auto file = dir / std::filesystem::path(name.substr(4));
+                const auto content = decompress_asset(kEmbeddedAssets[i]);
+                std::ofstream out(file, std::ios::binary | std::ios::trunc);
+                if (!out ||
+                    !out.write(content.data(),
+                               static_cast<std::streamsize>(content.size())))
+                    throw std::runtime_error("cannot unpack runtime binary: " +
+                                             file.string());
+            }
+        }
+        ~BinHolder() {
+            std::error_code ignored;
+            std::filesystem::remove_all(dir, ignored);
+        }
+    };
+    static BinHolder holder;
+    return holder.dir;
+}
+#endif
+
+/**
+ * Vytvori bezpecny docasny priecinok v /dev/shm (Linux) alebo %TEMP% (Windows).
+ * @return Cesta k novemu prazdnemu priecinku.
  */
 std::filesystem::path create_ram_directory() {
 #ifndef _WIN32
@@ -119,7 +163,13 @@ std::filesystem::path create_ram_directory() {
         throw std::runtime_error("cannot create RAM workspace directory");
     return std::filesystem::path(created);
 #else
-    throw std::runtime_error("in-memory bundle requires Linux");
+    const auto pid = static_cast<unsigned long>(GetCurrentProcessId());
+    static std::size_t counter = 0;
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("pqkryvos-circuits-" + std::to_string(pid) + "-" +
+                      std::to_string(++counter));
+    std::filesystem::create_directories(dir);
+    return dir;
 #endif
 }
 
@@ -133,7 +183,7 @@ std::filesystem::path proof_program_path() {
 #ifndef _WIN32
         cached = materialize_memfd("bin/pqvote-proof", "pqvote-proof");
 #else
-        throw std::runtime_error("memfd bundle requires Linux");
+        cached = windows_bin_dir() / "pqvote-proof.exe";
 #endif
     }
     return cached;
@@ -147,7 +197,7 @@ std::filesystem::path circom_program_path() {
 #ifndef _WIN32
         cached = materialize_memfd("bin/circom", "circom");
 #else
-        throw std::runtime_error("memfd bundle requires Linux");
+        cached = windows_bin_dir() / "circom.exe";
 #endif
     }
     return cached;

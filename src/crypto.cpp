@@ -627,6 +627,7 @@ void configure_post_quantum_tls(struct ssl_ctx_st *context) {
 namespace {
 using EvpKeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using X509Ptr = std::unique_ptr<X509, decltype(&X509_free)>;
+using X509NamePtr = std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)>;
 using BioPtr = std::unique_ptr<BIO, decltype(&BIO_free)>;
 using ExtPtr =
     std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)>;
@@ -701,9 +702,10 @@ void generate_dev_certs(const std::string &output_dir) {
     X509_gmtime_adj(X509_get_notAfter(ca_cert.get()), 3650L * 86400L);
     require(X509_set_pubkey(ca_cert.get(), ca_key.get()) == 1,
             "CA pubkey failed");
-    X509_NAME *ca_name = X509_get_subject_name(ca_cert.get());
+    X509NamePtr ca_name(X509_NAME_new(), X509_NAME_free);
+    require(ca_name != nullptr, "CA X509_NAME allocation failed");
     require(X509_NAME_add_entry_by_txt(
-                ca_name,
+                ca_name.get(),
                 "CN",
                 MBSTRING_ASC,
                 reinterpret_cast<const unsigned char *>(
@@ -712,7 +714,9 @@ void generate_dev_certs(const std::string &output_dir) {
                 -1,
                 0) == 1,
             "CA subject CN failed");
-    require(X509_set_issuer_name(ca_cert.get(), ca_name) == 1,
+    require(X509_set_subject_name(ca_cert.get(), ca_name.get()) == 1,
+            "CA subject failed");
+    require(X509_set_issuer_name(ca_cert.get(), ca_name.get()) == 1,
             "CA issuer failed");
     add_x509_ext(ca_cert.get(),
                  ca_cert.get(),
@@ -735,9 +739,10 @@ void generate_dev_certs(const std::string &output_dir) {
     X509_gmtime_adj(X509_get_notAfter(srv_cert.get()), 397L * 86400L);
     require(X509_set_pubkey(srv_cert.get(), srv_key.get()) == 1,
             "server pubkey failed");
-    X509_NAME *srv_name = X509_get_subject_name(srv_cert.get());
+    X509NamePtr srv_name(X509_NAME_new(), X509_NAME_free);
+    require(srv_name != nullptr, "server X509_NAME allocation failed");
     require(X509_NAME_add_entry_by_txt(
-                srv_name,
+                srv_name.get(),
                 "CN",
                 MBSTRING_ASC,
                 reinterpret_cast<const unsigned char *>("localhost"),
@@ -745,7 +750,9 @@ void generate_dev_certs(const std::string &output_dir) {
                 -1,
                 0) == 1,
             "server subject CN failed");
-    require(X509_set_issuer_name(srv_cert.get(), ca_name) == 1,
+    require(X509_set_subject_name(srv_cert.get(), srv_name.get()) == 1,
+            "server subject failed");
+    require(X509_set_issuer_name(srv_cert.get(), ca_name.get()) == 1,
             "server issuer failed");
     add_x509_ext(srv_cert.get(),
                  ca_cert.get(),

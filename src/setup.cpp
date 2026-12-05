@@ -27,7 +27,12 @@
 #include <iomanip>
 #include <sstream>
 #include <vector>
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -277,11 +282,62 @@ void compile_circuit(const std::filesystem::path &circom_bin,
     std::error_code ignored;
     std::filesystem::remove(directory / (name + ".r1cs"), ignored);
 #else
-    (void)circom_bin;
-    (void)library_dir;
-    (void)directory;
-    (void)name;
-    throw std::runtime_error("embedded circom compilation requires Linux");
+    const auto source = (directory / (name + ".circom")).string();
+    const auto log_path = (directory / (name + ".log")).string();
+    const auto out_dir = directory.string();
+    const auto lib_dir = library_dir.string();
+    const std::string opt = (name == "ballot") ? "--O1" : "--O0";
+    std::string cmd = "\"" + circom_bin.string() + "\" \"" + source +
+                      "\" --r1cs --json --sym " + opt +
+                      " --prime goldilocks -l \"" + lib_dir + "\" -o \"" +
+                      out_dir + "\"";
+
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE log_handle = CreateFileA(log_path.c_str(),
+                                    GENERIC_WRITE,
+                                    FILE_SHARE_READ,
+                                    &sa,
+                                    CREATE_ALWAYS,
+                                    FILE_ATTRIBUTE_NORMAL,
+                                    nullptr);
+    if (log_handle == INVALID_HANDLE_VALUE)
+        throw std::runtime_error("cannot open circuit log: " + log_path);
+
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = log_handle;
+    si.hStdError = log_handle;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION pi{};
+    const BOOL ok = CreateProcessA(circom_bin.string().c_str(),
+                                   cmd.data(),
+                                   nullptr,
+                                   nullptr,
+                                   TRUE,
+                                   CREATE_NO_WINDOW,
+                                   nullptr,
+                                   nullptr,
+                                   &si,
+                                   &pi);
+    CloseHandle(log_handle);
+    if (!ok)
+        throw std::runtime_error("cannot start embedded circom compiler");
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (exit_code != 0) {
+        const auto log = crypto::read_binary(log_path);
+        throw std::runtime_error("circom failed for " + name + ":\n" + log);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(directory / (name + ".r1cs"), ignored);
 #endif
 }
 
