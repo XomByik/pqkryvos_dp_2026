@@ -15,6 +15,7 @@
  **********************************************************************/
 #include "pqkryvos.h"
 #include "mlkem_relation.h"
+#include "runtime_bundle.h"
 #include <openssl/evp.h>
 #include <zstd.h>
 #include <algorithm>
@@ -662,24 +663,10 @@ Protocol::Protocol(const Path &artifacts)
         throw std::runtime_error("unsupported or invalid protocol setup");
     (void)is_public_tally(setup);
     const char *program = std::getenv("PQVOTE_NATIVE_PROOF");
-    if (program) {
+    if (program && *program) {
         proof_program = program;
     } else {
-#ifdef _WIN32
-        std::wstring executable(32768, L'\0');
-        const DWORD length = GetModuleFileNameW(
-            nullptr, executable.data(), static_cast<DWORD>(executable.size()));
-        if (length == 0 || length >= executable.size())
-            throw std::runtime_error("cannot find executable directory");
-        executable.resize(length);
-        proof_program = Path(executable).parent_path() / "pqvote-proof.exe";
-        if (!std::filesystem::exists(proof_program))
-            proof_program = Path(PQVOTE_BUILD_DIR) /
-                            "native-proof-host/main/pqvote-proof.exe";
-#else
-        proof_program = Path(PQVOTE_BUILD_DIR) /
-                        "native-proof-host/main/pqvote-proof";
-#endif
+        proof_program = bundle::proof_program_path();
     }
     check_proof_program();
     check_named_artifact("bdlop.json");

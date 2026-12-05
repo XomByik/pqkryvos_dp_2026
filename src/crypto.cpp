@@ -27,8 +27,11 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
+#include <openssl/pem.h>
 #include <openssl/rand.h>
 #include <openssl/ssl.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -619,6 +622,152 @@ void configure_post_quantum_tls(struct ssl_ctx_st *context) {
         SSL_CTX_set1_groups_list(ssl_context, "MLKEM768") != 1 ||
         SSL_CTX_set1_sigalgs_list(ssl_context, "mldsa65") != 1)
         throw std::runtime_error("post-quantum TLS 1.3 is unavailable");
+}
+
+namespace {
+using EvpKeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+using X509Ptr = std::unique_ptr<X509, decltype(&X509_free)>;
+using BioPtr = std::unique_ptr<BIO, decltype(&BIO_free)>;
+using ExtPtr =
+    std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)>;
+
+/** Serializuje BIO pamatovy buffer do std::string. */
+std::string bio_to_string(BIO *bio) {
+    char *data = nullptr;
+    const long length = BIO_get_mem_data(bio, &data);
+    if (length <= 0 || !data)
+        throw std::runtime_error("OpenSSL PEM serialization failed");
+    return std::string(data, static_cast<std::size_t>(length));
+}
+
+/** Prida X.509 v3 rozsirenie do certifikatu. */
+void add_x509_ext(X509 *cert, X509 *issuer, int nid, const char *value) {
+    X509V3_CTX ctx{};
+    X509V3_set_ctx_nodb(&ctx);
+    X509V3_set_ctx(&ctx, issuer, cert, nullptr, nullptr, 0);
+    ExtPtr ext(
+        X509V3_EXT_conf_nid(nullptr, &ctx, nid, value), X509_EXTENSION_free);
+    require(ext != nullptr, "cannot create X.509 extension");
+    require(X509_add_ext(cert, ext.get(), -1) == 1,
+            "cannot attach X.509 extension");
+}
+
+/** Vygeneruje kluc ML-DSA-65 cez OpenSSL 3.5 EVP rozhranie. */
+EvpKeyPtr generate_mldsa65_evp() {
+    EvpKeyPtr key(EVP_PKEY_Q_keygen(nullptr, nullptr, "ML-DSA-65"),
+                  EVP_PKEY_free);
+    require(key != nullptr, "OpenSSL ML-DSA-65 keygen failed");
+    return key;
+}
+
+/** Ulozi sukromny kluc PEM s pravami 0600. */
+void write_pem_key(const std::filesystem::path &path, EVP_PKEY *key) {
+    BioPtr bio(BIO_new(BIO_s_mem()), BIO_free);
+    require(bio != nullptr, "BIO allocation failed");
+    require(PEM_write_bio_PrivateKey(
+                bio.get(), key, nullptr, nullptr, 0, nullptr, nullptr) == 1,
+            "PEM private key encoding failed");
+    auto pem = bio_to_string(bio.get());
+    write_binary(path.string(), pem, true);
+    clear_secret(pem);
+}
+
+/** Ulozi verejny X.509 certifikat PEM. */
+void write_pem_cert(const std::filesystem::path &path, X509 *cert) {
+    BioPtr bio(BIO_new(BIO_s_mem()), BIO_free);
+    require(bio != nullptr, "BIO allocation failed");
+    require(PEM_write_bio_X509(bio.get(), cert) == 1,
+            "PEM certificate encoding failed");
+    write_binary(path.string(), bio_to_string(bio.get()), false);
+}
+} // namespace
+
+void generate_dev_certs(const std::string &output_dir) {
+    const std::filesystem::path out(output_dir);
+    std::filesystem::create_directories(out);
+    for (const auto *name :
+         {"ca-key.pem", "ca.pem", "server-key.pem", "server.pem"}) {
+        if (std::filesystem::exists(out / name))
+            throw std::runtime_error(
+                "certificate files already exist in " + output_dir);
+    }
+
+    auto ca_key = generate_mldsa65_evp();
+    X509Ptr ca_cert(X509_new(), X509_free);
+    require(ca_cert != nullptr, "X509 allocation failed");
+    require(X509_set_version(ca_cert.get(), 2) == 1, "X509 version failed");
+    ASN1_INTEGER_set(X509_get_serialNumber(ca_cert.get()), 1);
+    X509_gmtime_adj(X509_get_notBefore(ca_cert.get()), 0);
+    X509_gmtime_adj(X509_get_notAfter(ca_cert.get()), 3650L * 86400L);
+    require(X509_set_pubkey(ca_cert.get(), ca_key.get()) == 1,
+            "CA pubkey failed");
+    X509_NAME *ca_name = X509_get_subject_name(ca_cert.get());
+    require(X509_NAME_add_entry_by_txt(
+                ca_name,
+                "CN",
+                MBSTRING_ASC,
+                reinterpret_cast<const unsigned char *>(
+                    "PQVote Local Development CA"),
+                -1,
+                -1,
+                0) == 1,
+            "CA subject CN failed");
+    require(X509_set_issuer_name(ca_cert.get(), ca_name) == 1,
+            "CA issuer failed");
+    add_x509_ext(ca_cert.get(),
+                 ca_cert.get(),
+                 NID_basic_constraints,
+                 "critical,CA:TRUE");
+    add_x509_ext(ca_cert.get(),
+                 ca_cert.get(),
+                 NID_key_usage,
+                 "critical,keyCertSign,cRLSign");
+    require(X509_sign(ca_cert.get(), ca_key.get(), nullptr) > 0,
+            "CA self-signature failed");
+
+    auto srv_key = generate_mldsa65_evp();
+    X509Ptr srv_cert(X509_new(), X509_free);
+    require(srv_cert != nullptr, "server X509 allocation failed");
+    require(X509_set_version(srv_cert.get(), 2) == 1,
+            "server X509 version failed");
+    ASN1_INTEGER_set(X509_get_serialNumber(srv_cert.get()), 2);
+    X509_gmtime_adj(X509_get_notBefore(srv_cert.get()), 0);
+    X509_gmtime_adj(X509_get_notAfter(srv_cert.get()), 397L * 86400L);
+    require(X509_set_pubkey(srv_cert.get(), srv_key.get()) == 1,
+            "server pubkey failed");
+    X509_NAME *srv_name = X509_get_subject_name(srv_cert.get());
+    require(X509_NAME_add_entry_by_txt(
+                srv_name,
+                "CN",
+                MBSTRING_ASC,
+                reinterpret_cast<const unsigned char *>("localhost"),
+                -1,
+                -1,
+                0) == 1,
+            "server subject CN failed");
+    require(X509_set_issuer_name(srv_cert.get(), ca_name) == 1,
+            "server issuer failed");
+    add_x509_ext(srv_cert.get(),
+                 ca_cert.get(),
+                 NID_basic_constraints,
+                 "critical,CA:FALSE");
+    add_x509_ext(srv_cert.get(),
+                 ca_cert.get(),
+                 NID_key_usage,
+                 "critical,digitalSignature");
+    add_x509_ext(
+        srv_cert.get(), ca_cert.get(), NID_ext_key_usage, "serverAuth");
+    add_x509_ext(srv_cert.get(),
+                 ca_cert.get(),
+                 NID_subject_alt_name,
+                 "DNS:localhost,IP:127.0.0.1");
+    require(X509_sign(srv_cert.get(), ca_key.get(), nullptr) > 0,
+            "server certificate signature failed");
+
+    write_pem_key(out / "ca-key.pem", ca_key.get());
+    write_pem_cert(out / "ca.pem", ca_cert.get());
+    write_pem_key(out / "server-key.pem", srv_key.get());
+    write_pem_cert(out / "server.pem", srv_cert.get());
 }
 } // namespace crypto
 

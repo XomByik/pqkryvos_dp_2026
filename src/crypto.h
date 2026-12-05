@@ -209,6 +209,20 @@ void clear_secret(std::string &bytes);
 /** Vynuti TLS 1.3, ML-KEM-768 key exchange a ML-DSA-65 podpis. */
 void configure_post_quantum_tls(struct ssl_ctx_st *context);
 
+/**
+ * Vygeneruje lokalnu CA a serverovy certifikat ML-DSA-65 pre localhost.
+ *
+ * Proces:
+ * 1. Vytvori korenove kluce CA (ML-DSA-65) a samopodpisany X.509 certifikat.
+ * 2. Vytvori kluce servera (ML-DSA-65) a X.509 certifikat so SAN
+ *    DNS:localhost, IP:127.0.0.1 podpisany klucom lokalnej CA.
+ * 3. Ulozi ca.pem, ca-key.pem (0600), server.pem a server-key.pem (0600).
+ *
+ * @param output_dir - Cielovy priecinok (existujuce certifikaty neprepise).
+ * Vynimky: std::runtime_error ak subory existuju alebo OpenSSL zlyha.
+ */
+void generate_dev_certs(const std::string &output_dir);
+
 } // namespace crypto
 
 namespace vote {

@@ -2,35 +2,32 @@
 
 [README](../README.md) · [Protokol](PQKRYVOS.md)
 
-Všetky pokyny a skripty v termináli sú bez diakritiky. Na interaktívnu
-ukážku v Ubuntu pod WSL s výberom skrytia (`hidden`) alebo zverejnenia
-(`public`) počtov hlasov možno rovno spustiť `make demo` alebo
-`bash scripts/run_demo.sh`.
+Všetky pokyny a výpisy v termináli sú bez diakritiky. Aplikácia sa zostavuje
+do jediného samostatného spustiteľného súboru `build/pqkryvos`, ktorý pri behu
+rozbalí vnorené nástroje priamo do operačnej pamäte. Spustením bez argumentov
+(`./build/pqkryvos`) sa otvorí interaktívne terminálové menu, rýchlu lokálnu
+ukážku spustíme cez `./build/pqkryvos --demo public` alebo
+`./build/pqkryvos --demo hidden` (prípadne `make demo`).
 
-Nasledujúci ručný postup vykonáme v Ubuntu vo WSL po zostavení aplikácie,
-natívneho Ligero programu a podpísaní setupu. Voľby používajú tri možnosti
-označené `0`, `1` a `2`. Predvolený setup vytvorí oprávnených voličov
-`voter-001`, `voter-002` a `voter-003`.
+Nasledujúci ručný postup vykonáme v Linuxe alebo WSL po preklade (`make JOBS=4`).
+Voľby používajú tri možnosti označené `0`, `1` a `2`. Predvolený setup vytvorí
+oprávnených voličov `voter-001`, `voter-002` a `voter-003`.
 
 ## Príprava kľúčov a certifikátov
 
-Prejdeme do pracovného priečinka a pripravíme nové voľby:
+Prejdeme do pracovného priečinka a pripravíme nové voľby aj TLS certifikáty:
 
 ```bash
 cd "$HOME/dp2026/pqkryvos_voting_system"
-./build/vote-setup build/pqkryvos-artifacts 3 hidden
-bash scripts/build_protocol.sh build/pqkryvos-artifacts
-./build/vote-setup finalize build/pqkryvos-artifacts
-bash scripts/generate_dev_certs.sh certs/demo-01
+./build/pqkryvos --setup election-01 3 hidden
+./build/pqkryvos --certs certs/demo-01
 mkdir -p data/demo-01
 ```
 
-Posledný argument pri `vote-setup` určuje, či sú počty pre jednotlivých
+Posledný argument pri `--setup` určuje, či sú počty pre jednotlivých
 kandidátov po skončení volieb skryté (`hidden`, predvolené) alebo verejne
-zobrazené a dokázané v výsledku (`public`). Ak už setup máme, prvé tri
-príkazy neopakujeme. Generátor odmietne
-prepísať existujúce parametre. Pre ďalšie voľby zvolíme nový priečinok,
-napríklad `build/election-02`. Každý setup má novú kryptografickú identitu.
+zobrazené a dokázané vo výsledku (`public`). Príkaz `--setup` vygeneruje
+parametre, skompiluje všetkých päť obvodov z pamäte a podpíše `setup.json`.
 
 V priečinku setupu vzniknú verejné obvody a `setup.json`. Podpriečinok
 `private` obsahuje tajné kľúče. Súbory `private/node_k/sign.sk` a
@@ -50,24 +47,24 @@ Otvoríme tri terminály Ubuntu a v každom prejdeme do projektu.
 V prvom spustíme autoritu 0:
 
 ```bash
-./build/vote-node build/pqkryvos-artifacts \
-  build/pqkryvos-artifacts/private/node_0 0 8540 \
+./build/pqkryvos --node election-01 \
+  election-01/private/node_0 0 8540 \
   certs/demo-01/server.pem certs/demo-01/server-key.pem
 ```
 
 V druhom spustíme autoritu 1:
 
 ```bash
-./build/vote-node build/pqkryvos-artifacts \
-  build/pqkryvos-artifacts/private/node_1 1 8541 \
+./build/pqkryvos --node election-01 \
+  election-01/private/node_1 1 8541 \
   certs/demo-01/server.pem certs/demo-01/server-key.pem
 ```
 
 V treťom spustíme autoritu 2:
 
 ```bash
-./build/vote-node build/pqkryvos-artifacts \
-  build/pqkryvos-artifacts/private/node_2 2 8542 \
+./build/pqkryvos --node election-01 \
+  election-01/private/node_2 2 8542 \
   certs/demo-01/server.pem certs/demo-01/server-key.pem
 ```
 
@@ -89,8 +86,8 @@ Terminál servera ponecháme otvorený a ukončíme ho kombináciou `Ctrl+C`.
 Vo štvrtom termináli pripravíme hlas pre druhú možnosť:
 
 ```bash
-./build/vote-client build/pqkryvos-artifacts create \
-  voter-001 build/pqkryvos-artifacts/private/voters/voter-001.sk \
+./build/pqkryvos --client election-01 create \
+  voter-001 election-01/private/voters/voter-001.sk \
   1 data/demo-01/ballot-001.json
 ```
 
@@ -102,7 +99,7 @@ desiatky sekúnd, lebo ide o skutočný dôkaz nad veľkým obvodom.
 Hlas následne odovzdáme nástenke:
 
 ```bash
-./build/vote-client build/pqkryvos-artifacts cast \
+./build/pqkryvos --client election-01 cast \
   certs/demo-01/ca.pem data/demo-01/ballot-001.json \
   data/demo-01/receipt-001.json
 ```
@@ -131,8 +128,8 @@ vytvorí desať testovacích voličov ešte pred podpisom manifestu.
 Po skončení hlasovania použijeme administratívny podpisový kľúč:
 
 ```bash
-./build/vote-client build/pqkryvos-artifacts finish \
-  certs/demo-01/ca.pem build/pqkryvos-artifacts/private/authority.sk \
+./build/pqkryvos --client election-01 finish \
+  certs/demo-01/ca.pem election-01/private/authority.sk \
   data/demo-01/result.json
 ```
 
@@ -158,7 +155,7 @@ Na overenie stačia verejné artefakty a výsledok. Nepotrebujeme HTTPS
 spojenie ani tajné kľúče:
 
 ```bash
-./build/vote-client build/pqkryvos-artifacts verify \
+./build/pqkryvos --client election-01 verify \
   data/demo-01/result.json
 ```
 
@@ -169,7 +166,7 @@ Program overí aj hlasy a námietky v nástenke, nie iba posledný dôkaz.
 Pre individuálnu kontrolu pridáme potvrdenie voliča:
 
 ```bash
-./build/vote-client build/pqkryvos-artifacts verify \
+./build/pqkryvos --client election-01 verify \
   data/demo-01/result.json data/demo-01/receipt-001.json
 ```
 

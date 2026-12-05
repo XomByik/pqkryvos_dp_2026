@@ -6,5 +6,5 @@
 # Popis: Odkaz na nezmeneny upstream PQKryvos vo verzii gitlinku.
 # Vyuzite zdroje: https://git-scm.com/docs/gitmodules
 [submodule "third_party/pqkryvos"]
-    path = deps/pqkryvos
+	path = libs/pqkryvos
     url = https://github.com/HicolasNuber/pqkryvos.git

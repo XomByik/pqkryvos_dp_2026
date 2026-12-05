@@ -141,37 +141,37 @@ v [hraniciach protokolu](docs/PQKRYVOS.md).
 
 ## Štruktúra zdrojov
 
-Projekt je rozdelený do prehľadných vrcholových priečinkov:
+Projekt je rozdelený do troch prehľadných vrcholových priečinkov:
 
-- `src/` — celé C++20 jadro a programy (`crypto.{h,cpp}`, `bdlop.{h,cpp}`, `mlkem_relation.{h,cpp}`, `pqkryvos.{h,cpp}`, `setup.cpp`, `server.cpp`, `client.cpp`)
-- `circuits/` — obvody Circom (`pqkryvos.circom`, `mlkem_decryption.circom`, `field_transform.circom`)
-- `proof/` — natívny Ligero program nad poľom Goldilocks (`proof_tool.cpp`, `native_assignment.{h,cpp}`, `fast_goldilocks.{hpp,cpp}`, `native_proof.cmake`)
-- `scripts/` — pomocné skripty zostavenia, certifikátov, demo behu a end-to-end testu
-- `tests/` — jednotkové a protokolové testy
+- `src/` — celé C++20 jadro, rozhrania a jednotný vstupný bod (`main.cpp`, `board.{h,cpp}`, `client.{h,cpp}`, `server.{h,cpp}`, `setup.{h,cpp}`, `pqkryvos.{h,cpp}`, `crypto.{h,cpp}`, `bdlop.{h,cpp}`, `mlkem_relation.{h,cpp}`, `runtime_bundle.{h,cpp}`)
+- `libs/` — závislosti, obvody Circom a dôkazový nástroj (`libs/circuits/`, `libs/proof/`, `libs/headers/`, `libs/pqkryvos/`)
 - `docs/` — dokumentácia (`USAGE.md`, `PQKRYVOS.md`, `architecture.svg`)
-- `deps/` — tretie strany (`deps/pqkryvos/`, `deps/headers/`)
 
 ## Zostavenie a prvé spustenie
 
-Aplikáciu a natívny dôkazový program zostavíme a otestujeme príkazom:
+Jediný samostatný spustiteľný súbor `build/pqkryvos` (so staticky prilinkovanými
+knižnicami a vnorenými nástrojmi rozbaľovanými do operačnej pamäte) zostavíme
+príkazom:
 
 ```bash
-make test
-
-./build/vote-setup build/pqkryvos-artifacts 3 hidden
-bash scripts/build_protocol.sh build/pqkryvos-artifacts
-./build/vote-setup finalize build/pqkryvos-artifacts
+make JOBS=4
 ```
 
-Nový setup nesmie prepísať existujúce voľby. Po podpísaní manifestu už
-nemeníme obvody ani dôkazový program. Nové parametre alebo nová binárka
-vyžadujú nový setup. Kompletný postup spustenia troch serverov,
-odovzdania hlasu a overenia výsledku je v [prevádzkovom návode](docs/USAGE.md).
-Docker, Python ani Node.js sa na tento tok nepoužívajú.
+Po preklade sa pracovné súbory v `build/` automaticky vyčistia a ostane iba
+samostatná binárka `build/pqkryvos`. Spustením `./build/pqkryvos` bez
+argumentov sa otvorí interaktívne terminálové menu, prípadne možno použiť
+priame prepínače:
 
-V Linuxe a WSL spustíme interaktívnu terminálovú ukážku (výber režimu
-`hidden` alebo `public` a voľby kandidátov bez diakritiky) príkazom
-`make demo`, prípadne neinteraktívne cez `TALLY_MODE=public make demo`.
+```bash
+./build/pqkryvos --demo public 1,1,0
+./build/pqkryvos --demo hidden 1,1,0
+./build/pqkryvos --setup election-01 3 hidden
+./build/pqkryvos --certs certs/demo-01
+```
+
+Kompletný postup spustenia troch serverov, odovzdania hlasu a overenia výsledku
+je v [prevádzkovom návode](docs/USAGE.md). Docker, Python, Node.js ani externé
+skripty sa na beh nepoužívajú.
 
 ## Hranice experimentálnej implementácie
 

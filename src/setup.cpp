@@ -13,9 +13,11 @@
  * Podrobnosti: docs/PQKRYVOS.md
  **********************************************************************/
 
+#include "setup.h"
 #include "bdlop.h"
 #include "mlkem_relation.h"
 #include "pqkryvos.h"
+#include "runtime_bundle.h"
 #include "json.hpp"
 
 #include <filesystem>
@@ -24,8 +26,13 @@
 #include <stdexcept>
 #include <iomanip>
 #include <sstream>
+#include <vector>
 #ifndef _WIN32
+#include <fcntl.h>
+#include <spawn.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+extern char **environ;
 #endif
 
 namespace {
@@ -66,6 +73,7 @@ void write_parameters(const bdlop::Key &key,
  */
 void write_circuits(const bdlop::Key &key,
                     const std::filesystem::path &directory,
+                    const std::filesystem::path &circuits_dir,
                     bool public_tally) {
     std::ofstream parameters(directory / "bdlop_parameters.circom");
     parameters << "pragma circom 2.2.3;\n"
@@ -88,9 +96,7 @@ void write_circuits(const bdlop::Key &key,
     for (const auto *name : {"ballot", "result"}) {
         std::ofstream output(directory / (std::string(name) + ".circom"));
         output << "pragma circom 2.2.3;\ninclude "
-               << json(std::string(PQVOTE_PROJECT_ROOT) +
-                       "/circuits/pqkryvos.circom")
-                      .dump()
+               << json((circuits_dir / "pqkryvos.circom").string()).dump()
                << ";\ninclude \"bdlop_parameters.circom\";\n";
         if (std::string(name) == "ballot") {
             output << "component main {public [ballot_id]} = "
@@ -114,14 +120,13 @@ void write_circuits(const bdlop::Key &key,
  */
 void write_decryption_circuit(std::string_view public_key,
                               std::size_t node,
-                              const std::filesystem::path &directory) {
+                              const std::filesystem::path &directory,
+                              const std::filesystem::path &circuits_dir) {
     const auto relation = mlkem::public_relation(public_key);
     const auto name = "dec_" + std::to_string(node);
     std::ofstream output(directory / (name + ".circom"));
     output << "pragma circom 2.2.3;\ninclude "
-           << json(std::string(PQVOTE_PROJECT_ROOT) +
-                   "/circuits/mlkem_decryption.circom")
-                  .dump()
+           << json((circuits_dir / "mlkem_decryption.circom").string()).dump()
            << ";\nfunction keyMatrix() {\n    var a[3][3][512];\n";
     for (std::size_t row = 0; row < 3; ++row)
         for (std::size_t column = 0; column < 3; ++column) {
@@ -156,6 +161,7 @@ void write_decryption_circuit(std::string_view public_key,
  * @param voter_count - Velkost zoznamu, 1 az 1000.
  */
 void write_roles(const std::filesystem::path &directory,
+                 const std::filesystem::path &circuits_dir,
                  std::size_t voter_count,
                  bool public_tally) {
     if (voter_count < 1 || voter_count > 1000)
@@ -184,7 +190,8 @@ void write_roles(const std::filesystem::path &directory,
             {{"sign_pk", vote::hex(signing.public_key)},
              {"kem_pk", vote::hex(kem.public_key)},
              {"url", "https://localhost:" + std::to_string(8540 + node)}});
-        write_decryption_circuit(kem.public_key, node, directory);
+        write_decryption_circuit(
+            kem.public_key, node, directory, circuits_dir);
         crypto::clear_secret(signing.secret_key);
         crypto::clear_secret(kem.secret_key);
     }
@@ -200,6 +207,79 @@ void write_roles(const std::filesystem::path &directory,
         crypto::clear_secret(voter.secret_key);
     }
     pqkryvos::write_json(directory / "setup-draft.json", draft);
+}
+
+/**
+ * Spusti vnoreny kompilator Circom z RAM nad jednym obvodom a ulozi log.
+ * @param circom_bin - Cesta k vnorenej binarke Circom (/proc/self/fd/...).
+ * @param library_dir - Priecinok rozbalenej kniznice circomlib v RAM.
+ * @param directory - Priecinok artefaktov s .circom suborom.
+ * @param name - Nazov obvodu (ballot, result, dec_0..2).
+ */
+void compile_circuit(const std::filesystem::path &circom_bin,
+                     const std::filesystem::path &library_dir,
+                     const std::filesystem::path &directory,
+                     const std::string &name) {
+#ifndef _WIN32
+    const auto source = (directory / (name + ".circom")).string();
+    const auto log_path = (directory / (name + ".log")).string();
+    const auto out_dir = directory.string();
+    const auto lib_dir = library_dir.string();
+    const std::string opt = (name == "ballot") ? "--O1" : "--O0";
+
+    std::vector<std::string> args = {circom_bin.string(),
+                                     source,
+                                     "--r1cs",
+                                     "--json",
+                                     "--sym",
+                                     opt,
+                                     "--prime",
+                                     "goldilocks",
+                                     "-l",
+                                     lib_dir,
+                                     "-o",
+                                     out_dir};
+    std::vector<char *> argv;
+    argv.reserve(args.size() + 1);
+    for (auto &arg : args)
+        argv.push_back(arg.data());
+    argv.push_back(nullptr);
+
+    const int log_fd =
+        open(log_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (log_fd < 0)
+        throw std::runtime_error("cannot open circuit log: " + log_path);
+    posix_spawn_file_actions_t actions{};
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, log_fd, STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, log_fd, STDERR_FILENO);
+
+    pid_t pid = 0;
+    const int rc = posix_spawn(
+        &pid, circom_bin.c_str(), &actions, nullptr, argv.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(log_fd);
+    if (rc != 0)
+        throw std::runtime_error("cannot start embedded circom compiler");
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR)
+            throw std::runtime_error("waitpid failed for circom");
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        const auto log = crypto::read_binary(log_path);
+        throw std::runtime_error("circom failed for " + name + ":\n" + log);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(directory / (name + ".r1cs"), ignored);
+#else
+    (void)circom_bin;
+    (void)library_dir;
+    (void)directory;
+    (void)name;
+    throw std::runtime_error("embedded circom compilation requires Linux");
+#endif
 }
 
 /**
@@ -221,14 +301,9 @@ void finalize(const std::filesystem::path &directory) {
         for (const auto *suffix : {"_constraints.json", ".log", ".sym"})
             add(std::string(name) + suffix);
     const char *program = std::getenv("PQVOTE_NATIVE_PROOF");
-    const auto binary = program ? std::filesystem::path(program)
-                                : std::filesystem::path(PQVOTE_BUILD_DIR) /
-                                      "native-proof-host/main/"
-#ifdef _WIN32
-                                      "pqvote-proof.exe";
-#else
-                                      "pqvote-proof";
-#endif
+    const auto binary = (program && *program)
+                            ? std::filesystem::path(program)
+                            : pqkryvos::bundle::proof_program_path();
     draft["proof_program_hash"] = pqkryvos::digest(
         crypto::read_binary(binary.string()));
     const char *additional = std::getenv("PQVOTE_ADDITIONAL_PROOF");
@@ -296,13 +371,33 @@ void refresh_verifier(const std::filesystem::path &directory,
 }
 } // namespace
 
-/**
- * Priprava novej sady verejnych parametrov bez prepisania existujucej.
- * @param argc - Pocet argumentov, musi byt 2.
- * @param argv - Cielovy priecinok parametrov a obvodov.
- * @return 0 pri uspechu, 1 pri chybe, 2 pri chybnom pouziti.
- */
-int main(int argc, char **argv) {
+namespace pqkryvos::setup {
+
+void prepare_election(const Path &directory,
+                      std::size_t eligible_count,
+                      bool public_tally) {
+    const auto abs_dir = std::filesystem::absolute(directory);
+    if (std::filesystem::exists(abs_dir))
+        throw std::runtime_error("parameter directory already exists");
+    std::filesystem::create_directories(abs_dir);
+    pqkryvos::bundle::CircuitWorkspace workspace;
+    const auto key = bdlop::generate_key();
+    write_parameters(key, abs_dir);
+    write_circuits(key, abs_dir, workspace.circuits_dir(), public_tally);
+    write_roles(
+        abs_dir, workspace.circuits_dir(), eligible_count, public_tally);
+    const auto circom = pqkryvos::bundle::circom_program_path();
+    for (const auto *name : {"ballot", "result", "dec_0", "dec_1", "dec_2"}) {
+        std::cout << "Compiling circuit " << name << "...\n";
+        compile_circuit(circom, workspace.library_dir(), abs_dir, name);
+    }
+    finalize(abs_dir);
+    std::cout << "Election setup ready in " << abs_dir.string()
+              << " (tally_mode=" << (public_tally ? "public" : "hidden")
+              << ").\n";
+}
+
+int run_cli(int argc, char **argv) {
     try {
 #ifndef _WIN32
         umask(077);
@@ -317,19 +412,12 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (argc < 2 || argc > 4) {
-            std::cerr << "usage: vote-setup <new-artifact-directory> "
+            std::cerr << "usage: pqkryvos --setup <new-artifact-dir> "
                          "[eligible-count] [hidden|public]\n"
-                         "       vote-setup finalize <artifact-directory>\n"
-                         "       vote-setup refresh-verifier "
-                         "<artifact-directory> <proof-executable>\n";
+                         "       pqkryvos --setup finalize <artifact-dir>\n";
             return 2;
         }
-        const auto directory = std::filesystem::absolute(argv[1]);
-        if (std::filesystem::exists(directory))
-            throw std::runtime_error("parameter directory already exists");
-        std::filesystem::create_directories(directory);
-        const auto key = bdlop::generate_key();
-        write_parameters(key, directory);
+        const std::size_t voters = argc >= 3 ? std::stoul(argv[2]) : 3;
         bool public_tally = false;
         if (argc == 4) {
             const std::string mode = argv[3];
@@ -339,16 +427,12 @@ int main(int argc, char **argv) {
                 throw std::runtime_error(
                     "tally mode must be hidden or public");
         }
-        write_circuits(key, directory, public_tally);
-        write_roles(directory,
-                    argc >= 3 ? std::stoul(argv[2]) : 3,
-                    public_tally);
-        std::cout << "Created BDLOP parameters, roles and five circuits "
-                     "(tally_mode="
-                  << (public_tally ? "public" : "hidden") << ").\n";
+        prepare_election(argv[1], voters, public_tally);
         return 0;
     } catch (const std::exception &error) {
-        std::cerr << error.what() << '\n';
+        std::cerr << "setup error: " << error.what() << '\n';
         return 1;
     }
 }
+
+} // namespace pqkryvos::setup

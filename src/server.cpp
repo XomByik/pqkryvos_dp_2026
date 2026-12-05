@@ -13,134 +13,20 @@
  * - cpp-httplib: https://github.com/yhirose/cpp-httplib
  * Podrobnosti: docs/PQKRYVOS.md
  **********************************************************************/
-#include "mlkem_relation.h"
-#include "pqkryvos.h"
+#include "server.h"
+#include "board.h"
 #include "httplib.h"
+
 #include <openssl/crypto.h>
+
+#include <chrono>
 #include <iostream>
-#include <mutex>
-#include <utility>
+#include <thread>
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
 
 namespace pqkryvos {
-
-/**
- * Jedna autorita vlastni iba svoj podpisovy a dekapsulacny kluc.
- * Autorita 0 navyse hostuje verejnu nastenku. Vsetky zapisy su serialne
- * pod zamkom, najprv atomicky na disk a az potom do aktivneho stavu.
- */
-class Node {
-public:
-    Protocol protocol;
-    std::size_t index;
-    std::string sign_secret;
-    std::string kem_secret;
-    mlkem::SecretRelation kem_relation;
-    Path state_path;
-    Json state;
-    std::mutex mutex;
-
-    Node(const Path &artifacts, const Path &secrets, std::size_t node);
-    ~Node();
-
-    void save(Json next);
-    Json administrative(const Json &request, std::string_view operation);
-    Json inspect(const Json &signed_board);
-    Json aggregate(const Json &signed_board);
-    Json result(const Json &data);
-};
-
-namespace board {
-namespace {
-Json receipt(const Node &node, const Json &record, std::size_t position) {
-    return sign_object({{"election", node.protocol.setup.at("election")},
-                        {"setup_hash", node.protocol.setup_hash},
-                        {"ballot_id", record.at("payload").at("ballot_id")},
-                        {"ballot_hash", digest(record.dump())},
-                        {"position", position}},
-                       node.sign_secret,
-                       "receipt");
-}
-} // namespace
-
-Json snapshot(const Node &node) {
-    if (node.index != 0)
-        throw std::runtime_error("this trustee does not host the board");
-    return sign_object(node.state.at("board"), node.sign_secret, "board");
-}
-
-Json close(Node &node) {
-    if (node.index != 0)
-        throw std::runtime_error("close must target the bulletin board");
-    if (node.state.at("board").at("phase") == "voting") {
-        auto next = node.state;
-        next["board"]["phase"] = "checking";
-        node.save(std::move(next));
-    }
-    return snapshot(node);
-}
-
-Json cast(Node &node, const Json &record) {
-    if (node.index != 0)
-        throw std::runtime_error("submit ballots to the bulletin board");
-    const auto ballot = node.protocol.verify_ballot(record);
-    const auto &records = node.state.at("board").at("ballots");
-    for (std::size_t position = 0; position < records.size(); ++position)
-        if (records[position].at("payload").at("voter") ==
-            ballot.at("voter")) {
-            if (records[position] != record)
-                throw std::runtime_error(
-                    "eligible voter already cast a ballot");
-            return receipt(node, record, position);
-        }
-    if (node.state.at("board").at("phase") != "voting")
-        throw std::runtime_error("voting is closed");
-    auto next = node.state;
-    const auto position = records.size();
-    next["board"]["ballots"].push_back(record);
-    // Rezerva pre dokaz vysledku a duplikovany snapshot v lokalnom stave.
-    if (next.at("board").dump().size() > 384 * 1024 * 1024)
-        throw std::runtime_error(
-            "bulletin board exceeds demo byte capacity");
-    node.protocol.verify_board(next.at("board"));
-    node.save(std::move(next));
-    return receipt(node, record, position);
-}
-
-Json complain(Node &node, const Json &complaint) {
-    if (node.index != 0 || node.state.at("board").at("phase") != "checking")
-        throw std::runtime_error("board does not accept complaints now");
-    auto next = node.state;
-    const auto &target = complaint.at("payload");
-    for (const auto &prior : next.at("board").at("complaints"))
-        if (prior.at("payload").at("ballot_id") == target.at("ballot_id") &&
-            prior.at("payload").at("node") == target.at("node")) {
-            for (const auto &ballot : next.at("board").at("ballots"))
-                if (ballot.at("payload").at("ballot_id") ==
-                    target.at("ballot_id"))
-                    node.protocol.verify_complaint(complaint, ballot);
-            return {{"accepted", true}, {"retry", true}};
-        }
-    next["board"]["complaints"].push_back(complaint);
-    node.protocol.verify_board(next.at("board"));
-    node.save(std::move(next));
-    return {{"accepted", true}, {"retry", false}};
-}
-
-Json seal(Node &node, const Json &acks) {
-    if (node.index != 0 || node.state.at("board").at("phase") != "checking")
-        throw std::runtime_error("board cannot be sealed in this phase");
-    auto next = node.state;
-    next["board"]["phase"] = "sealed";
-    next["board"]["acks"] = acks;
-    node.protocol.verify_sealed_board(
-        sign_object(next.at("board"), node.sign_secret, "board"));
-    node.save(std::move(next));
-    return snapshot(node);
-}
-} // namespace board
 
 namespace {
 
@@ -367,99 +253,126 @@ Json Node::result(const Json &data) {
 
 } // namespace pqkryvos
 
-/**
- * Spustenie HTTPS uzla s explicitnymi certifikatmi a vlastnymi tajnymi klucmi.
- * @param argv - Artifacts, secret-dir, node-index, port, certificate, TLS key.
- * @return 0 po korektnom ukonceni, 1 pri chybe, 2 pri chybnych argumentoch.
- */
-int main(int argc, char **argv) {
-    using namespace pqkryvos;
+namespace pqkryvos::server {
+
+void run_node_server(const Path &artifacts,
+                     const Path &secrets,
+                     std::size_t node_index,
+                     int port,
+                     const Path &cert_path,
+                     const Path &key_path,
+                     std::atomic<bool> *stop_flag,
+                     std::atomic<bool> *ready_flag) {
+    Node node(artifacts, secrets, node_index);
+    if (port < 1024 || port > 65535)
+        throw std::runtime_error("port must be 1024..65535");
+    httplib::SSLServer server(cert_path.string().c_str(),
+                              key_path.string().c_str());
+    if (!server.is_valid())
+        throw std::runtime_error("invalid HTTPS certificate or TLS key");
+    crypto::configure_post_quantum_tls(
+        static_cast<ssl_ctx_st *>(server.tls_context()));
+    server.set_payload_max_length(512 * 1024 * 1024);
+    server.set_read_timeout(600, 0);
+    server.set_write_timeout(600, 0);
+    server.Get("/v2/board", [&](const auto &, auto &response) {
+        std::lock_guard lock(node.mutex);
+        try {
+            response.set_content(board::snapshot(node).dump(),
+                                 "application/json");
+        } catch (const std::exception &error) {
+            response.status = 409;
+            response.set_content(Json({{"error", error.what()}}).dump(),
+                                 "application/json");
+        }
+    });
+    server.Get("/v2/result", [&](const auto &, auto &response) {
+        std::lock_guard lock(node.mutex);
+        if (node.index != 0 || !node.state.contains("result")) {
+            response.status = 404;
+            response.set_content("{\"error\":\"result unavailable\"}",
+                                 "application/json");
+        } else {
+            response.set_content(node.state.at("result").dump(),
+                                 "application/json");
+        }
+    });
+    auto endpoint = [&](const char *path, auto action) {
+        server.Post(path, [&, action](const auto &request, auto &response) {
+            std::lock_guard lock(node.mutex);
+            try {
+                response.set_content(action(Json::parse(request.body)).dump(),
+                                     "application/json");
+            } catch (const std::exception &error) {
+                response.status = 422;
+                response.set_content(Json({{"error", error.what()}}).dump(),
+                                     "application/json");
+            }
+        });
+    };
+    endpoint("/v2/ballots",
+             [&](const Json &data) { return board::cast(node, data); });
+    endpoint("/v2/complaints",
+             [&](const Json &data) { return board::complain(node, data); });
+    endpoint("/v2/close", [&](const Json &request) {
+        node.administrative(request, "close");
+        return board::close(node);
+    });
+    endpoint("/v2/inspect", [&](const Json &request) {
+        return node.inspect(node.administrative(request, "inspect"));
+    });
+    endpoint("/v2/seal", [&](const Json &request) {
+        return board::seal(node, node.administrative(request, "seal"));
+    });
+    endpoint("/v2/aggregate", [&](const Json &request) {
+        return node.aggregate(node.administrative(request, "aggregate"));
+    });
+    endpoint("/v2/prove-result", [&](const Json &request) {
+        return node.result(node.administrative(request, "prove-result"));
+    });
+
+    std::thread stopper;
+    if (stop_flag) {
+        stopper = std::thread([&]() {
+            while (!stop_flag->load()) {
+                if (ready_flag && server.is_running())
+                    ready_flag->store(true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            server.stop();
+        });
+    } else {
+        std::cout << "PQKryvos trustee " << node.index
+                  << " listening on HTTPS port " << port << '\n';
+    }
+    const bool ok = server.listen("127.0.0.1", port);
+    if (stopper.joinable())
+        stopper.join();
+    if (!ok && (!stop_flag || !stop_flag->load()))
+        throw std::runtime_error("HTTPS listener failed");
+}
+
+int run_cli(int argc, char **argv) {
     try {
 #ifndef _WIN32
         umask(077);
 #endif
         if (argc != 7) {
-            std::cerr << "usage: vote-node <artifacts> <secret-dir> "
+            std::cerr << "usage: pqkryvos --node <artifacts> <secret-dir> "
                          "<node> <port> <certificate> <TLS-key>\n";
             return 2;
         }
-        Node node(argv[1], argv[2], std::stoul(argv[3]));
-        const int port = std::stoi(argv[4]);
-        if (port < 1024 || port > 65535)
-            throw std::runtime_error("port must be 1024..65535");
-        httplib::SSLServer server(argv[5], argv[6]);
-        if (!server.is_valid())
-            throw std::runtime_error("invalid HTTPS certificate or TLS key");
-        crypto::configure_post_quantum_tls(
-            static_cast<ssl_ctx_st *>(server.tls_context()));
-        server.set_payload_max_length(512 * 1024 * 1024);
-        server.set_read_timeout(600, 0);
-        server.set_write_timeout(600, 0);
-        server.Get("/v2/board", [&](const auto &, auto &response) {
-            std::lock_guard lock(node.mutex);
-            try {
-                response.set_content(board::snapshot(node).dump(),
-                                     "application/json");
-            } catch (const std::exception &error) {
-                response.status = 409;
-                response.set_content(Json({{"error", error.what()}}).dump(),
-                                     "application/json");
-            }
-        });
-        server.Get("/v2/result", [&](const auto &, auto &response) {
-            std::lock_guard lock(node.mutex);
-            if (node.index != 0 || !node.state.contains("result")) {
-                response.status = 404;
-                response.set_content("{\"error\":\"result unavailable\"}",
-                                     "application/json");
-            } else {
-                response.set_content(node.state.at("result").dump(),
-                                     "application/json");
-            }
-        });
-        auto endpoint = [&](const char *path, auto action) {
-            server.Post(path, [&, action](const auto &request, auto &response) {
-                std::lock_guard lock(node.mutex);
-                try {
-                    response.set_content(
-                        action(Json::parse(request.body)).dump(),
-                        "application/json");
-                } catch (const std::exception &error) {
-                    response.status = 422;
-                    response.set_content(Json({{"error", error.what()}}).dump(),
-                                         "application/json");
-                }
-            });
-        };
-        endpoint("/v2/ballots", [&](const Json &data) {
-            return board::cast(node, data);
-        });
-        endpoint("/v2/complaints", [&](const Json &data) {
-            return board::complain(node, data);
-        });
-        endpoint("/v2/close", [&](const Json &request) {
-            node.administrative(request, "close");
-            return board::close(node);
-        });
-        endpoint("/v2/inspect", [&](const Json &request) {
-            return node.inspect(node.administrative(request, "inspect"));
-        });
-        endpoint("/v2/seal", [&](const Json &request) {
-            return board::seal(node, node.administrative(request, "seal"));
-        });
-        endpoint("/v2/aggregate", [&](const Json &request) {
-            return node.aggregate(node.administrative(request, "aggregate"));
-        });
-        endpoint("/v2/prove-result", [&](const Json &request) {
-            return node.result(node.administrative(request, "prove-result"));
-        });
-        std::cout << "PQKryvos trustee " << node.index
-                  << " listening on HTTPS port " << port << '\n';
-        if (!server.listen("127.0.0.1", port))
-            throw std::runtime_error("HTTPS listener failed");
+        run_node_server(argv[1],
+                        argv[2],
+                        std::stoul(argv[3]),
+                        std::stoi(argv[4]),
+                        argv[5],
+                        argv[6]);
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "protocol node error: " << error.what() << '\n';
         return 1;
     }
 }
+
+} // namespace pqkryvos::server

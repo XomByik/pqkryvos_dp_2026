@@ -13,22 +13,13 @@
  * - cpp-httplib: https://github.com/yhirose/cpp-httplib
  * Podrobnosti: docs/PQKRYVOS.md
  **********************************************************************/
-#include "pqkryvos.h"
+#include "client.h"
 #include "httplib.h"
 #include <iostream>
-#include <optional>
 #include <vector>
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
-
-namespace pqkryvos::client {
-Json request(const std::string &url,
-             const Path &ca,
-             const std::string &path,
-             const std::optional<Json> &body = std::nullopt,
-             bool allow_missing = false);
-} // namespace pqkryvos::client
 
 namespace {
 using namespace pqkryvos;
@@ -236,26 +227,71 @@ Json finish(Protocol &protocol, const Path &ca, std::string_view secret) {
 }
 } // namespace
 
-/**
- * CLI volica a verejneho overovatela; tajne kluce sa vzdy zadavaju explicitne.
- * @return 0 pri uspechu, 1 pri chybe, 2 pri nespravnom pouziti.
- */
-int main(int argc, char **argv) {
+namespace pqkryvos::client {
+
+void create_and_cast(Protocol &protocol,
+                     const std::string &voter,
+                     const Path &voter_sk,
+                     std::size_t choice,
+                     const Path &ballot_out,
+                     const Path &ca,
+                     const Path &receipt_out) {
+    const auto board = request(
+        protocol.setup.at("nodes").at(0).at("url").get<std::string>(),
+        ca,
+        "/v2/board");
+    const auto payload =
+        verify_object(board, protocol.node_key(0, "sign_pk"), "board");
+    if (payload.at("phase") != "voting")
+        throw std::runtime_error("voting is closed");
+    auto secret = crypto::read_binary(voter_sk.string());
+    const auto ballot = protocol.make_ballot(voter, secret, choice);
+    crypto::clear_secret(secret);
+    write_json(std::filesystem::absolute(ballot_out), ballot);
+    register_ballot(protocol, ca, ballot, receipt_out);
+}
+
+Json finish_and_save(Protocol &protocol,
+                     const Path &ca,
+                     const Path &authority_sk,
+                     const Path &result_out) {
+    auto secret = crypto::read_binary(authority_sk.string());
+    const auto result = finish(protocol, ca, secret);
+    crypto::clear_secret(secret);
+    const auto verification = protocol.verify_result(result);
+    write_json(std::filesystem::absolute(result_out), result);
+    print_result_summary(verification);
+    return verification;
+}
+
+Json verify_saved(Protocol &protocol,
+                  const Path &result_path,
+                  const std::optional<Path> &receipt_path) {
+    const auto result = read_json(result_path, 512 * 1024 * 1024);
+    auto verification = protocol.verify_result(result);
+    if (receipt_path)
+        verification["receipt"] =
+            protocol.verify_receipt(read_json(*receipt_path), result);
+    print_result_summary(verification);
+    return verification;
+}
+
+int run_cli(int argc, char **argv) {
     try {
 #ifndef _WIN32
         umask(077);
 #endif
         if (argc < 4) {
-            std::cerr << "usage: vote-client <artifacts> create "
+            std::cerr << "usage: pqkryvos --client <artifacts> create "
                          "<voter> <voter.sk> <choice> <ballot.json>\n"
-                         "       vote-client <artifacts> create-cast "
+                         "       pqkryvos --client <artifacts> create-cast "
                          "<voter> <voter.sk> <choice> <ballot.json> "
                          "<ca.pem> <receipt.json>\n"
-                         "       vote-client <artifacts> cast "
+                         "       pqkryvos --client <artifacts> cast "
                          "<ca.pem> <ballot.json> <receipt.json>\n"
-                         "       vote-client <artifacts> finish "
+                         "       pqkryvos --client <artifacts> finish "
                          "<ca.pem> <authority.sk> <result.json>\n"
-                         "       vote-client <artifacts> verify "
+                         "       pqkryvos --client <artifacts> verify "
                          "<result.json> [receipt.json]\n";
             return 2;
         }
@@ -269,40 +305,26 @@ int main(int argc, char **argv) {
             write_json(std::filesystem::absolute(argv[6]), ballot);
             std::cout << "Ballot generated; awaiting board verification.\n";
         } else if (command == "create-cast" && argc == 9) {
-            const auto board = request(
-                protocol.setup.at("nodes").at(0).at("url").get<std::string>(),
-                argv[7], "/v2/board");
-            const auto payload = verify_object(
-                board, protocol.node_key(0, "sign_pk"), "board");
-            if (payload.at("phase") != "voting")
-                throw std::runtime_error("voting is closed");
-            auto secret = crypto::read_binary(argv[4]);
-            const auto ballot =
-                protocol.make_ballot(argv[3], secret, std::stoul(argv[5]));
-            crypto::clear_secret(secret);
-            write_json(std::filesystem::absolute(argv[6]), ballot);
-            register_ballot(protocol, argv[7], ballot, argv[8]);
+            create_and_cast(protocol,
+                            argv[3],
+                            argv[4],
+                            std::stoul(argv[5]),
+                            argv[6],
+                            argv[7],
+                            argv[8]);
             std::cout << "Ballot registered on the signed bulletin board.\n";
         } else if (command == "cast" && argc == 6) {
             const auto ballot = read_json(argv[4]);
             register_ballot(protocol, argv[3], ballot, argv[5]);
             std::cout << "Ballot registered on the signed bulletin board.\n";
         } else if (command == "finish" && argc == 6) {
-            auto secret = crypto::read_binary(argv[4]);
-            const auto result = finish(protocol, argv[3], secret);
-            crypto::clear_secret(secret);
-            // Uloz az overeny zaznam a pouzi uz vypocitane zhrnutie.
-            const auto verification = protocol.verify_result(result);
-            write_json(std::filesystem::absolute(argv[5]), result);
-            print_result_summary(verification);
+            const auto verification =
+                finish_and_save(protocol, argv[3], argv[4], argv[5]);
             std::cout << verification.dump() << '\n';
         } else if (command == "verify" && (argc == 4 || argc == 5)) {
-            const auto result = read_json(argv[3], 512 * 1024 * 1024);
-            auto verification = protocol.verify_result(result);
-            if (argc == 5)
-                verification["receipt"] =
-                    protocol.verify_receipt(read_json(argv[4]), result);
-            print_result_summary(verification);
+            const std::optional<Path> receipt =
+                argc == 5 ? std::optional<Path>(argv[4]) : std::nullopt;
+            const auto verification = verify_saved(protocol, argv[3], receipt);
             std::cout << verification.dump() << '\n';
         } else {
             throw std::runtime_error("invalid protocol client arguments");
@@ -313,3 +335,5 @@ int main(int argc, char **argv) {
         return 1;
     }
 }
+
+} // namespace pqkryvos::client
