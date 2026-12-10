@@ -1,0 +1,27 @@
+# Nazov projektu: Testovaci volebny system PQKryvos
+# Subor: .clang-format
+# Verzia: 0.1.0
+# Datum: 13.10.2026
+# Autor: Kamil Berecky
+# Popis: Formatovanie C/C++ podla aes_xts_c s limitom 80 stlpcov.
+# Vyuzite zdroje: https://clang.llvm.org/docs/ClangFormatStyleOptions.html
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 80
+UseTab: Never
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+ReferenceAlignment: Right
+DerivePointerAlignment: false
+NamespaceIndentation: None
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: None
+BinPackArguments: false
+BinPackParameters: false
+SortIncludes: Never
+ReflowComments: false

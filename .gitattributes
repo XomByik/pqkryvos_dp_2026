@@ -1,0 +1,20 @@
+# Nazov projektu: Testovaci volebny system PQKryvos
+# Subor: .gitattributes
+# Verzia: 0.1.0
+# Datum: 13.10.2026
+# Autor: Kamil Berecky
+# Popis: Textove zdroje pouzivaju LF aj pri praci z Windows.
+# Vyuzite zdroje: https://git-scm.com/docs/gitattributes
+* text=auto
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.hpp text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.circom text eol=lf
+*.md text eol=lf
+*.svg text eol=lf
+*.html text eol=lf
+CMakeLists.txt text eol=lf
+Dockerfile text eol=lf

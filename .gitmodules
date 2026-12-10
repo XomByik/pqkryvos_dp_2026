@@ -1,0 +1,10 @@
+# Nazov projektu: Testovaci volebny system PQKryvos
+# Subor: .gitmodules
+# Verzia: 0.1.0
+# Datum: 13.10.2026
+# Autor: Kamil Berecky
+# Popis: Odkaz na nezmeneny upstream PQKryvos vo verzii gitlinku.
+# Vyuzite zdroje: https://git-scm.com/docs/gitmodules
+[submodule "third_party/pqkryvos"]
+	path = libs/pqkryvos
+    url = https://github.com/HicolasNuber/pqkryvos.git

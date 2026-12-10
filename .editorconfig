@@ -1,0 +1,25 @@
+# Nazov projektu: Testovaci volebny system PQKryvos
+# Subor: .editorconfig
+# Verzia: 0.1.0
+# Datum: 13.10.2026
+# Autor: Kamil Berecky
+# Popis: Odsadenie, kodovanie a sirka vlastnych zdrojov.
+# Vyuzite zdroje: https://editorconfig.org/
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[{src,include,proof,scripts,tests,circuits}/**]
+indent_style = space
+indent_size = 4
+max_line_length = 80
+trim_trailing_whitespace = true
+
+[third_party/**]
+indent_style = unset
+indent_size = unset
+max_line_length = unset
+trim_trailing_whitespace = unset
