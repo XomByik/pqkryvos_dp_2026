@@ -18,7 +18,7 @@ Aplikácia sa po preklade zostaví do jediného spustiteľného súboru (`build/
 - **Klient / volič:** zakóduje voľbu, rozdelí ju na tri náhodné podiely a odošle na nástenku jeden podpísaný hlasovací lístok (`ballot`) obsahujúci **3 šifrované obálky**, **3 záväzky BDLOP** a **1 spoločný dôkaz Ligero**. Po voľbách dokáže nezávisle overiť `result.json` aj vlastné `receipt`.
 - **Sčítanie:** po uzavretí hlasovania každá autorita overí dôkazy z nástenky, otvorí iba **svoje** obálky kľúčom `kem.sk`, skontroluje ich voči záväzkom (pri chybe podá overiteľnú námietku `dec_k`), sčíta svoje podiely do jedného čiastkového súčtu a pošle ho zašifrovaný Autorite `0`. Tá spojí všetky tri čiastkové súčty a vytvorí konečný dôkaz `result`.
 
-> Podrobný opis protokolu, mriežkových primitívov, správy kľúčov a optimalizácií sa nachádza v praktickej časti diplomovej práce.
+> Podrobný opis protokolu sa nachádza v praktickej časti diplomovej práce.
 
 ---
 
