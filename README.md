@@ -1,6 +1,6 @@
 # Testovací volebný systém založený na protokole PQKryvos
 
-Samostatná C++20 a Circom implementácia postkvantového elektronického volebného protokolu **PQKryvos**, vytvorená v rámci diplomovej práce na FEI TUKE (*Princípy a algoritmy anonymného online hlasovania*).
+Samostatná C++20 a Circom implementácia postkvantového elektronického volebného protokolu **PQKryvos**, vytvorená v rámci diplomovej práce Princípy a algoritmy anonymného online hlasovania.
 
 Aplikácia sa po preklade zostaví do jediného spustiteľného súboru (`build/pqkryvos` v systéme Linux, prípadne `pqkryvos.exe` v systéme Windows) s vnorenými pomocnými nástrojmi a obvodmi.
 
@@ -12,29 +12,6 @@ Aplikácia sa po preklade zostaví do jediného spustiteľného súboru (`build/
 ---
 
 ## 1. Ako systém funguje
-
-```mermaid
-flowchart TD
-    Setup["<b>Volebná autorita</b><br/>príprava setup.json, kľúče a obvody"]
-    Client["<b>Klient / Volič</b><br/>výber kandidáta, ZKP, podpis a overenie"]
-    Board["<b>Verejná nástenka (BB)</b><br/>beží na Autorite 0 (:8540)<br/>voting → checking → sealed"]
-
-    N0["<b>Autorita 0</b><br/>https://localhost:8540<br/>(pk₀, sk₀) + sčítanie"]
-    N1["<b>Autorita 1</b><br/>https://localhost:8541<br/>vlastné (pk₁, sk₁)"]
-    N2["<b>Autorita 2</b><br/>https://localhost:8542<br/>vlastné (pk₂, sk₂)"]
-
-    Setup -->|"manifest setup.json a kľúče"| Client
-    Setup -->|"parametre a obvody"| Board
-    Client -->|"HTTPS (TLS 1.3): hlas + ZKP"| Board
-    Board -->|"potvrdenie receipt a výsledok"| Client
-
-    Board -.->|"obálka 0"| N0
-    Board -.->|"obálka 1"| N1
-    Board -.->|"obálka 2"| N2
-
-    N1 -->|"ACK + čiastkový súčet 1"| N0
-    N2 -->|"ACK + čiastkový súčet 2"| N0
-```
 
 - **Volebný server:** zahŕňa prípravu volieb (volebná autorita podpíše nemenný `setup.json`) a trojicu HTTPS uzlov (sčítacie autority `0`, `1`, `2` na portoch `8540–8542`).
 - **Verejná nástenka:** v lokálnom nasadení beží na Autorite `0` (`:8540`), overuje prichádzajúce hlasy, vydáva podpísané potvrdenie `receipt` a riadi fázy volieb.
