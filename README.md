@@ -1,4 +1,4 @@
-# PQKryvos – Postkvantový anonymný online volebný systém
+# Testovací volebný systém založený na protokole PQKryvos
 
 Samostatná C++20 a Circom implementácia postkvantového elektronického volebného protokolu **PQKryvos**, vytvorená v rámci diplomovej práce na FEI TUKE (*Princípy a algoritmy anonymného online hlasovania*).
 
